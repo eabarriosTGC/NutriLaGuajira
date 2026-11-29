@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
-# Verifica en el emulador local de Firestore que reintentar la misma escritura
-# de una evaluación ROJA y su alerta crítica no crea documentos duplicados.
+# Verifica en el emulador local de Firestore que reintentar la MISMA ruta de
+# documento no crea duplicados.
+#
+# Alcance: este script hace **escrituras sintéticas por REST**, no usa el
+# adaptador Dart de la app. Sirve como evidencia del comportamiento del destino
+# (IDs estables + set/merge). La prueba con el adaptador real, reglas y Auth
+# Emulator está en:
+#   integration_test/firebase_emulador_test.dart
+#   (caso "G real: confirmación perdida tras escribir; el reintento no duplica")
 #
 # Requisitos:
 #   - firebase CLI y Java en PATH (el emulador se descarga la primera vez).

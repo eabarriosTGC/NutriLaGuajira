@@ -27,11 +27,12 @@ service cloud.firestore {
       allow read, write: if esPropietario(uid);
     }
 
-    // Caso 2: alertas tempranas para el panel central.
-    // Cualquier usuario autenticado puede leerlas (brigada/municipio) y
-    // crear las suyas; solo el autor puede modificarlas o borrarlas.
+    // Caso 2: alertas tempranas del propio promotor.
+    // El acceso de una IPS/municipio tendrá su propio modelo y tarea; mientras
+    // tanto, solo el autor puede leer, crear, modificar o borrar su alerta.
     match /alertas_criticas/{alertaId} {
-      allow read: if autenticado();
+      allow read: if autenticado()
+                  && resource.data.promotorUid == request.auth.uid;
       allow create: if autenticado()
                     && request.resource.data.promotorUid == request.auth.uid;
       allow update, delete: if autenticado()
