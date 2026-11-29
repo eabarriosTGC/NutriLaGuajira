@@ -31,8 +31,15 @@ class AlertaService {
     required DateTime fechaEvaluacion,
     double? latitud,
     double? longitud,
+    String? autorUid,
   }) async {
     if (!esRojo(clasificacionNutricional)) return null;
+
+    // La alerta hereda la autoría de la evaluación. Si el llamador no la
+    // conoce, se consulta la evaluación persistida; nunca se toma la de la
+    // cuenta que esté activa en ese instante.
+    final autor =
+        autorUid ?? (await _repo.evaluacionPorId(idEvaluacion))?.autorUid;
 
     final alerta = AlertaPendiente(
       idInfante: idInfante,
@@ -50,6 +57,7 @@ class AlertaService {
         latitud: latitud,
         longitud: longitud,
       ),
+      autorUid: autor,
     );
 
     final id = await _repo.insertarAlerta(alerta);

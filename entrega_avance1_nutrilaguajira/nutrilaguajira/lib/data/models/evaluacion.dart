@@ -26,6 +26,7 @@ class Evaluacion {
     this.lng,
     this.uuid,
     this.updatedAt,
+    this.autorUid,
   });
 
   final int? id;
@@ -62,6 +63,10 @@ class Evaluacion {
   /// Última modificación local (estrategia "última escritura gana").
   final DateTime? updatedAt;
 
+  /// Identidad que capturó la evaluación. Se hereda del infante al insertar,
+  /// de modo que la relación niño–evaluación conserve una atribución coherente.
+  final String? autorUid;
+
   /// Coordenadas de la ranchería en el momento del tamizaje. Son opcionales:
   /// en zonas sin señal GPS quedan en `null` y el tamizaje es igualmente válido.
   final double? lat;
@@ -95,6 +100,7 @@ class Evaluacion {
     'lng': lng,
     if (uuid != null) 'uuid': uuid,
     if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
+    'autor_uid': autorUid,
   };
 
   /// Copia con el id asignado por SQLite (la insercion devuelve el rowid).
@@ -121,6 +127,7 @@ class Evaluacion {
     lng: lng,
     uuid: uuid,
     updatedAt: updatedAt,
+    autorUid: autorUid,
   );
 
   factory Evaluacion.fromMap(Map<String, Object?> map) => Evaluacion(
@@ -148,5 +155,6 @@ class Evaluacion {
     updatedAt: map['updated_at'] == null
         ? null
         : DateTime.tryParse(map['updated_at'] as String),
+    autorUid: map['autor_uid'] as String?,
   );
 }

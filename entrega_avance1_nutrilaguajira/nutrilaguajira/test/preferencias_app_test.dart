@@ -2,8 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/services/preferencias_app.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// S6.3-S6.4: el alto contraste y la última sincronización se guardan en
-/// `SharedPreferences` con prefijo propio.
+/// S6.3-S6.4: el alto contraste se guarda en `SharedPreferences` con prefijo
+/// propio. La última subida confirmada dejó de ser una preferencia global: vive
+/// en SQLite por cuenta y se descarta la clave antigua sin dueño.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -13,7 +14,6 @@ void main() {
     final preferencias = await PreferenciasApp.cargar();
 
     expect(preferencias.altoContraste.value, isFalse);
-    expect(preferencias.ultimaSincronizacion, isNull);
   });
 
   test('activarAltoContraste persiste y notifica a los listeners', () async {
@@ -46,16 +46,20 @@ void main() {
     expect(recargadas.altoContraste.value, isFalse);
   });
 
-  test('registrarSincronizacion sobrevive a una recarga', () async {
-    SharedPreferences.setMockInitialValues({});
+  test('descarta la fecha antigua global sin dueño verificable', () async {
+    SharedPreferences.setMockInitialValues({
+      '${PreferenciasApp.prefijo}ultima_sincronizacion':
+          '2026-11-21T09:30:00.000',
+    });
 
     final preferencias = await PreferenciasApp.cargar();
-    final momento = DateTime(2026, 11, 21, 9, 30);
-    await preferencias.registrarSincronizacion(momento);
+    await preferencias.cargarAlmacen();
 
-    final recargadas = await PreferenciasApp.cargar();
-
-    expect(recargadas.ultimaSincronizacion, momento);
+    final almacen = await SharedPreferences.getInstance();
+    expect(
+      almacen.getKeys(),
+      isNot(contains('nutrilaguajira.ultima_sincronizacion')),
+    );
   });
 
   test('las claves usan el prefijo nutrilaguajira.', () async {
@@ -63,10 +67,8 @@ void main() {
 
     final preferencias = await PreferenciasApp.cargar();
     await preferencias.activarAltoContraste(true);
-    await preferencias.registrarSincronizacion(DateTime(2026, 11, 21, 9, 30));
 
     final almacen = await SharedPreferences.getInstance();
     expect(almacen.getKeys(), contains('nutrilaguajira.alto_contraste'));
-    expect(almacen.getKeys(), contains('nutrilaguajira.ultima_sincronizacion'));
   });
 }

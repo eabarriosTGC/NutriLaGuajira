@@ -115,11 +115,15 @@ class Sesion {
     usuario = resultado.usuario;
     uid = resultado.uid;
     enLinea = resultado.enLinea;
+    // Las consultas de la interfaz y las capturas nuevas quedan ligadas a la
+    // cuenta que acaba de iniciar sesión.
+    if (AppServices.listo) AppServices.repo.establecerAutor(uid);
   }
 
   static void cerrar() {
     usuario = null;
     uid = null;
     enLinea = false;
+    if (AppServices.listo) AppServices.repo.establecerAutor(null);
   }
 }

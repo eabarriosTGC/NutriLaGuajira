@@ -36,6 +36,7 @@ class AlertaPendiente {
     this.fechaEnvio,
     this.nombreInfante,
     this.rancheria,
+    this.autorUid,
   });
 
   final int? id;
@@ -60,6 +61,10 @@ class AlertaPendiente {
   final String? nombreInfante;
   final String? rancheria;
 
+  /// Identidad que originó la alerta. Se hereda de la evaluación para que la
+  /// evaluación y su alerta conserven la misma atribución.
+  final String? autorUid;
+
   bool get tieneUbicacion => latitud != null && longitud != null;
 
   Map<String, Object?> toMap() => {
@@ -73,6 +78,7 @@ class AlertaPendiente {
     'estado': estado.clave,
     'mensaje': mensaje,
     'fecha_envio': fechaEnvio?.toIso8601String(),
+    'autor_uid': autorUid,
   };
 
   factory AlertaPendiente.fromMap(Map<String, Object?> map) => AlertaPendiente(
@@ -90,6 +96,7 @@ class AlertaPendiente {
         : DateTime.parse(map['fecha_envio'] as String),
     nombreInfante: map['nombre_infante'] as String?,
     rancheria: map['rancheria'] as String?,
+    autorUid: map['autor_uid'] as String?,
   );
 
   AlertaPendiente copyWith({
@@ -98,6 +105,7 @@ class AlertaPendiente {
     DateTime? fechaEnvio,
     String? nombreInfante,
     String? rancheria,
+    String? autorUid,
   }) => AlertaPendiente(
     id: id ?? this.id,
     idInfante: idInfante,
@@ -111,6 +119,7 @@ class AlertaPendiente {
     fechaEnvio: fechaEnvio ?? this.fechaEnvio,
     nombreInfante: nombreInfante ?? this.nombreInfante,
     rancheria: rancheria ?? this.rancheria,
+    autorUid: autorUid ?? this.autorUid,
   );
 
   @override

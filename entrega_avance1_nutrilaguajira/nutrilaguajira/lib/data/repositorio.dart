@@ -12,10 +12,39 @@ import 'models/resumen_zona.dart';
 import '../services/uuid_local.dart';
 
 /// Consultas de la app sobre SQLite. Toda la persistencia pasa por aqui.
+///
+/// [establecerAutor] fija la identidad de la sesión activa (UID de Firebase o
+/// `local:<usuario>`). Las lecturas de la interfaz se filtran por esa identidad
+/// para que un teléfono compartido no muestre los registros de otra cuenta.
+/// Los registros anteriores al esquema v8 (`autor_uid IS NULL`) se conservan y
+/// se siguen mostrando, pero **nunca** entran en la subida automática.
 class Repositorio {
-  Repositorio({DbNutriLaGuajira? db}) : _db = db ?? DbNutriLaGuajira.instance;
+  Repositorio({DbNutriLaGuajira? db, String? autorActual})
+    : _db = db ?? DbNutriLaGuajira.instance,
+      _autorActual = autorActual; // ignore: prefer_initializing_formals
 
   final DbNutriLaGuajira _db;
+
+  String? _autorActual;
+
+  /// Identidad activa usada para filtrar las lecturas de la interfaz.
+  String? get autorActual => _autorActual;
+
+  /// Cambia la identidad activa (login/logout).
+  void establecerAutor(String? autorUid) {
+    final limpio = autorUid?.trim();
+    _autorActual = (limpio == null || limpio.isEmpty) ? null : limpio;
+  }
+
+  String? get _autorVisible => _autorActual;
+
+  /// Filtro de visibilidad de la interfaz: la cuenta activa **y** los datos
+  /// antiguos sin autor. La subida usa filtros estrictos distintos.
+  String _filtroVisible(String columna) =>
+      _autorVisible == null ? '' : '($columna = ? OR $columna IS NULL)';
+
+  List<Object?> get _argsVisible =>
+      _autorVisible == null ? const <Object?>[] : <Object?>[_autorVisible!];
 
   Future<Database> get _base async => _db.bd;
 
@@ -35,8 +64,11 @@ class Repositorio {
   // ------------------------------------------------------------------- ninos
   Future<List<Nino>> listarNinos() async {
     final base = await _base;
+    final filtro = _filtroVisible('autor_uid');
     final filas = await base.query(
       DbNutriLaGuajira.tablaNinos,
+      where: filtro.isEmpty ? null : filtro,
+      whereArgs: filtro.isEmpty ? null : _argsVisible,
       orderBy: 'apellidos COLLATE NOCASE ASC, nombres COLLATE NOCASE ASC',
     );
     return filas.map(Nino.fromMap).toList();
@@ -44,10 +76,11 @@ class Repositorio {
 
   Future<Nino?> ninoPorId(int id) async {
     final base = await _base;
+    final filtro = _filtroVisible('autor_uid');
     final filas = await base.query(
       DbNutriLaGuajira.tablaNinos,
-      where: 'id = ?',
-      whereArgs: [id],
+      where: filtro.isEmpty ? 'id = ?' : 'id = ? AND $filtro',
+      whereArgs: filtro.isEmpty ? [id] : <Object?>[id, ..._argsVisible],
       limit: 1,
     );
     if (filas.isEmpty) return null;
@@ -62,6 +95,8 @@ class Repositorio {
       // Todo registro nuevo nace pendiente de subir a Firestore.
       'sincronizado': 0,
       'updated_at': DateTime.now().toIso8601String(),
+      // La autoría se fija en el momento de la captura y no cambia después.
+      'autor_uid': nino.autorUid ?? _autorActual,
     }..remove('id');
     return base.insert(DbNutriLaGuajira.tablaNinos, datos);
   }
@@ -73,6 +108,9 @@ class Repositorio {
       'sincronizado': 0,
       'updated_at': DateTime.now().toIso8601String(),
     }..remove('id');
+    // Una edición no puede apropiarse de un registro antiguo sin autor ni
+    // cambiar la autoría de un registro existente.
+    if (nino.autorUid == null) datos.remove('autor_uid');
     return base.update(
       DbNutriLaGuajira.tablaNinos,
       datos,
@@ -100,20 +138,33 @@ class Repositorio {
   /// Historial completo, mas reciente primero. Incluye nombre y comunidad.
   Future<List<Evaluacion>> historial({int? ninoId}) async {
     final base = await _base;
+    final condiciones = <String>[];
+    final argumentos = <Object?>[];
+    if (ninoId != null) {
+      condiciones.add('e.nino_id = ?');
+      argumentos.add(ninoId);
+    }
+    if (_autorVisible != null) {
+      condiciones.add('(e.autor_uid = ? OR e.autor_uid IS NULL)');
+      argumentos.add(_autorVisible);
+    }
     final filas = await base.rawQuery('''
       SELECT e.*,
              n.nombres || ' ' || n.apellidos AS nino_nombre,
              n.comunidad AS comunidad
       FROM ${DbNutriLaGuajira.tablaEvaluaciones} e
       INNER JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = e.nino_id
-      ${ninoId == null ? '' : 'WHERE e.nino_id = ?'}
+      ${condiciones.isEmpty ? '' : 'WHERE ${condiciones.join(' AND ')}'}
       ORDER BY e.fecha DESC
-    ''', ninoId == null ? null : [ninoId]);
+    ''', argumentos.isEmpty ? null : argumentos);
     return filas.map(Evaluacion.fromMap).toList();
   }
 
   Future<Evaluacion?> evaluacionPorId(int id) async {
     final base = await _base;
+    final filtro = _autorVisible == null
+        ? ''
+        : 'AND (e.autor_uid = ? OR e.autor_uid IS NULL)';
     final filas = await base.rawQuery(
       '''
       SELECT e.*,
@@ -121,10 +172,10 @@ class Repositorio {
              n.comunidad AS comunidad
       FROM ${DbNutriLaGuajira.tablaEvaluaciones} e
       INNER JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = e.nino_id
-      WHERE e.id = ?
+      WHERE e.id = ? $filtro
       LIMIT 1
     ''',
-      [id],
+      <Object?>[id, ..._argsVisible],
     );
     if (filas.isEmpty) return null;
     return Evaluacion.fromMap(filas.first);
@@ -132,6 +183,19 @@ class Repositorio {
 
   Future<int> insertarEvaluacion(Evaluacion evaluacion) async {
     final base = await _base;
+    // La evaluación hereda la autoría del infante, nunca la de la cuenta que
+    // esté activa en ese instante. Así la relación niño–evaluación (y su
+    // alerta) no puede quedar atribuida a dos personas distintas.
+    final filasNino = await base.query(
+      DbNutriLaGuajira.tablaNinos,
+      columns: ['autor_uid'],
+      where: 'id = ?',
+      whereArgs: [evaluacion.ninoId],
+      limit: 1,
+    );
+    final autorNino = filasNino.isEmpty
+        ? null
+        : filasNino.first['autor_uid'] as String?;
     final datos = <String, Object?>{
       ...evaluacion.toMap(),
       'uuid': evaluacion.uuid ?? generarUuidLocal('eval'),
@@ -139,27 +203,36 @@ class Repositorio {
       // el motor de Z-score y el semáforo ya se calcularon localmente.
       'sincronizado': 0,
       'updated_at': DateTime.now().toIso8601String(),
+      'autor_uid': autorNino,
     }..remove('id');
     return base.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
   }
 
   // ---------------------------------------------------------- sincronización
-  /// Infantes con cambios locales aún no confirmados en Firestore.
-  Future<List<Nino>> ninosPendientes() async {
+  /// Infantes de [autorUid] con cambios locales aún no confirmados en Firestore.
+  ///
+  /// La selección es **estricta**: no incluye registros de otra cuenta ni los
+  /// antiguos sin autor (`autor_uid IS NULL`).
+  Future<List<Nino>> ninosPendientes({required String autorUid}) async {
     final base = await _base;
     final filas = await base.query(
       DbNutriLaGuajira.tablaNinos,
-      where: 'sincronizado = 0',
+      where: 'sincronizado = 0 AND autor_uid = ?',
+      whereArgs: [autorUid],
       orderBy: 'id ASC',
     );
     return filas.map(Nino.fromMap).toList();
   }
 
-  /// Evaluaciones pendientes, con el nombre/comunidad y el `uuid` del infante
-  /// (necesarios para escribir el documento remoto y la alerta crítica).
-  Future<List<Evaluacion>> evaluacionesPendientes() async {
+  /// Evaluaciones de [autorUid] pendientes, con el nombre/comunidad y el
+  /// `uuid` del infante (necesarios para escribir el documento remoto y la
+  /// alerta crítica). Exige que la evaluación y su infante compartan autor.
+  Future<List<Evaluacion>> evaluacionesPendientes({
+    required String autorUid,
+  }) async {
     final base = await _base;
-    final filas = await base.rawQuery('''
+    final filas = await base.rawQuery(
+      '''
       SELECT e.*,
              n.nombres || ' ' || n.apellidos AS nino_nombre,
              n.comunidad AS comunidad,
@@ -167,27 +240,59 @@ class Repositorio {
       FROM ${DbNutriLaGuajira.tablaEvaluaciones} e
       INNER JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = e.nino_id
       WHERE e.sincronizado = 0
+        AND e.autor_uid = ?
+        AND n.autor_uid = ?
       ORDER BY e.fecha ASC, e.id ASC
-    ''');
+    ''',
+      [autorUid, autorUid],
+    );
     return filas.map(Evaluacion.fromMap).toList();
   }
 
-  /// Total de registros pendientes (infantes + evaluaciones) para el indicador
-  /// de la pantalla principal.
-  Future<int> contarPendientes() async {
+  /// Total de registros pendientes (infantes + evaluaciones) de la cuenta.
+  ///
+  /// Si no se indica [autorUid] se usa la identidad activa; sin identidad el
+  /// contador es 0 (no se adjudica nada a la primera sesión que entre).
+  Future<int> contarPendientes({String? autorUid}) async {
+    final autor = autorUid ?? _autorVisible;
+    if (autor == null) return 0;
+    final base = await _base;
+    final filas = await base.rawQuery(
+      '''
+      SELECT
+        (SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaNinos}
+          WHERE sincronizado = 0 AND autor_uid = ?) +
+        (SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaEvaluaciones} e
+          INNER JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = e.nino_id
+          WHERE e.sincronizado = 0 AND e.autor_uid = ? AND n.autor_uid = ?)
+        AS total
+    ''',
+      [autor, autor, autor],
+    );
+    return (filas.first['total'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Pendientes antiguos sin autor verificable. Se conservan y se muestran
+  /// aparte, pero no se envían automáticamente.
+  Future<int> contarPendientesSinAutor() async {
     final base = await _base;
     final filas = await base.rawQuery('''
       SELECT
         (SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaNinos}
-          WHERE sincronizado = 0) +
+          WHERE sincronizado = 0 AND autor_uid IS NULL) +
         (SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaEvaluaciones}
-          WHERE sincronizado = 0) AS total
+          WHERE sincronizado = 0 AND autor_uid IS NULL) AS total
     ''');
     return (filas.first['total'] as num?)?.toInt() ?? 0;
   }
 
   /// Marca como sincronizados solo los registros que Firestore confirmó.
+  ///
+  /// El filtro por [autorUid] es deliberado: si la sesión cambió mientras la
+  /// subida estaba en curso, una confirmación tardía solo puede tocar los
+  /// registros de la cuenta que la inició.
   Future<void> marcarSincronizados({
+    required String autorUid,
     Iterable<int> ninos = const <int>[],
     Iterable<int> evaluaciones = const <int>[],
     DateTime? momento,
@@ -203,18 +308,55 @@ class Repositorio {
       await base.update(
         DbNutriLaGuajira.tablaNinos,
         <String, Object?>{'sincronizado': 1, 'updated_at': marca},
-        where: 'id IN (${List.filled(bloque.length, '?').join(',')})',
-        whereArgs: bloque,
+        where:
+            'id IN (${List.filled(bloque.length, '?').join(',')}) '
+            'AND autor_uid = ?',
+        whereArgs: <Object?>[...bloque, autorUid],
       );
     }
     for (final bloque in _bloques(idsEvaluaciones)) {
       await base.update(
         DbNutriLaGuajira.tablaEvaluaciones,
         <String, Object?>{'sincronizado': 1, 'updated_at': marca},
-        where: 'id IN (${List.filled(bloque.length, '?').join(',')})',
-        whereArgs: bloque,
+        where:
+            'id IN (${List.filled(bloque.length, '?').join(',')}) '
+            'AND autor_uid = ?',
+        whereArgs: <Object?>[...bloque, autorUid],
       );
     }
+  }
+
+  /// Guarda la última operación de [autorUid] con escrituras confirmadas por
+  /// Firestore. Es la única fuente de la etiqueta "Última subida confirmada".
+  Future<void> registrarSubidaConfirmada({
+    required String autorUid,
+    required DateTime momento,
+  }) async {
+    final base = await _base;
+    final iso = momento.toIso8601String();
+    await base.insert(DbNutriLaGuajira.tablaEstadoSync, <String, Object?>{
+      'autor_uid': autorUid,
+      'ultima_subida_confirmada': iso,
+      'updated_at': iso,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Última subida confirmada de [autorUid] (`null` si nunca la hubo).
+  ///
+  /// No hay respaldo global: un valor antiguo sin dueño verificable no puede
+  /// mostrarse como si perteneciera a la cuenta activa.
+  Future<DateTime?> ultimaSubidaConfirmada(String autorUid) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaEstadoSync,
+      columns: ['ultima_subida_confirmada'],
+      where: 'autor_uid = ?',
+      whereArgs: [autorUid],
+      limit: 1,
+    );
+    if (filas.isEmpty) return null;
+    final valor = filas.first['ultima_subida_confirmada'] as String?;
+    return valor == null ? null : DateTime.tryParse(valor);
   }
 
   static Iterable<List<int>> _bloques(List<int> ids, {int tamano = 400}) sync* {
@@ -230,8 +372,11 @@ class Repositorio {
   // Una sola fila agregada; la resuelve idx_eval_fecha sin ordenar en memoria.
   Future<DateTime?> ultimaEvaluacionFecha() async {
     final base = await _base;
+    final filtro = _filtroVisible('autor_uid');
     final filas = await base.rawQuery(
-      'SELECT MAX(fecha) AS ultima FROM ${DbNutriLaGuajira.tablaEvaluaciones}',
+      'SELECT MAX(fecha) AS ultima FROM ${DbNutriLaGuajira.tablaEvaluaciones}'
+      '${filtro.isEmpty ? '' : ' WHERE $filtro'}',
+      filtro.isEmpty ? null : _argsVisible,
     );
     final ultima = filas.first['ultima'] as String?;
     return ultima == null ? null : DateTime.tryParse(ultima);
@@ -242,10 +387,11 @@ class Repositorio {
   // El rango lo resuelve idx_eval_fecha (fecha DESC).
   Future<int> contarEvaluacionesDesde(DateTime desde) async {
     final base = await _base;
+    final filtro = _filtroVisible('autor_uid');
     final total = await base.rawQuery(
       'SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaEvaluaciones} '
-      'WHERE fecha >= ?',
-      [desde.toIso8601String()],
+      'WHERE fecha >= ?${filtro.isEmpty ? '' : ' AND $filtro'}',
+      <Object?>[desde.toIso8601String(), ..._argsVisible],
     );
     return Sqflite.firstIntValue(total) ?? 0;
   }
@@ -256,10 +402,11 @@ class Repositorio {
   // local acotada, suficiente para gama baja (SC.3).
   Future<int> contarCasosRojos() async {
     final base = await _base;
+    final filtro = _filtroVisible('autor_uid');
     final total = await base.rawQuery(
       'SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaEvaluaciones} '
-      'WHERE color = ?',
-      ['rojo'],
+      'WHERE color = ?${filtro.isEmpty ? '' : ' AND $filtro'}',
+      <Object?>['rojo', ..._argsVisible],
     );
     return Sqflite.firstIntValue(total) ?? 0;
   }
@@ -268,9 +415,12 @@ class Repositorio {
   /// Comunidades/rancherías distintas registradas (para el filtro del reporte).
   Future<List<String>> comunidades() async {
     final base = await _base;
+    final filtro = _filtroVisible('autor_uid');
     final filas = await base.rawQuery(
       'SELECT DISTINCT comunidad FROM ${DbNutriLaGuajira.tablaNinos} '
+      '${filtro.isEmpty ? '' : 'WHERE $filtro '}'
       'ORDER BY comunidad COLLATE NOCASE ASC',
+      filtro.isEmpty ? null : _argsVisible,
     );
     return filas
         .map((fila) => fila['comunidad'] as String)
@@ -282,6 +432,7 @@ class Repositorio {
   /// la vista consolidada. Orden: más recientes primero.
   Future<List<EvaluacionReporte>> evaluacionesParaReporte() async {
     final base = await _base;
+    final filtro = _filtroVisible('e.autor_uid');
     final filas = await base.rawQuery('''
       SELECT e.id              AS id_evaluacion,
              e.nino_id         AS id_infante,
@@ -304,16 +455,20 @@ class Repositorio {
              n.comunidad       AS rancheria
       FROM ${DbNutriLaGuajira.tablaEvaluaciones} e
       INNER JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = e.nino_id
+      ${filtro.isEmpty ? '' : 'WHERE $filtro'}
       ORDER BY e.fecha DESC, e.id DESC
-    ''');
+    ''', filtro.isEmpty ? null : _argsVisible);
     return filas.map(EvaluacionReporte.fromMap).toList();
   }
 
   Future<int> contarNinos() async {
     final base = await _base;
+    final filtro = _filtroVisible('autor_uid');
     return Sqflite.firstIntValue(
           await base.rawQuery(
-            'SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaNinos}',
+            'SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaNinos}'
+            '${filtro.isEmpty ? '' : ' WHERE $filtro'}',
+            filtro.isEmpty ? null : _argsVisible,
           ),
         ) ??
         0;
@@ -327,6 +482,20 @@ class Repositorio {
   /// un promedio), que pueden ser null si ese tamizaje no capturó GPS.
   Future<List<ResumenZona>> resumenPorRancheria({DateTime? desde}) async {
     final base = await _base;
+    final filtro = _filtroVisible('e.autor_uid');
+    final filtroCritico = _filtroVisible('e2.autor_uid');
+    final condiciones = <String>[];
+    if (desde != null) {
+      condiciones.add('e.fecha >= ?');
+    }
+    if (filtro.isNotEmpty) condiciones.add(filtro);
+    final argumentos = <Object?>[
+      // Las subqueries del SELECT se enlazan antes que las del WHERE.
+      ..._argsVisible,
+      ..._argsVisible,
+      if (desde != null) desde.toIso8601String(),
+      ..._argsVisible,
+    ];
     final filas = await base.rawQuery('''
       SELECT n.comunidad AS rancheria,
              SUM(CASE WHEN e.clasificacion = 'ROJO' THEN 1 ELSE 0 END) AS rojos,
@@ -341,6 +510,7 @@ class Repositorio {
                 JOIN ${DbNutriLaGuajira.tablaNinos} n2 ON n2.id = e2.nino_id
                WHERE n2.comunidad = n.comunidad
                  AND e2.clasificacion = 'ROJO'
+                 ${filtroCritico.isEmpty ? '' : 'AND $filtroCritico'}
                ORDER BY e2.fecha DESC, e2.id DESC
                LIMIT 1) AS lat_critico,
              (SELECT e2.lng
@@ -348,21 +518,25 @@ class Repositorio {
                 JOIN ${DbNutriLaGuajira.tablaNinos} n2 ON n2.id = e2.nino_id
                WHERE n2.comunidad = n.comunidad
                  AND e2.clasificacion = 'ROJO'
+                 ${filtroCritico.isEmpty ? '' : 'AND $filtroCritico'}
                ORDER BY e2.fecha DESC, e2.id DESC
                LIMIT 1) AS lng_critico
       FROM ${DbNutriLaGuajira.tablaEvaluaciones} e
       JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = e.nino_id
-      ${desde == null ? '' : 'WHERE e.fecha >= ?'}
+      ${condiciones.isEmpty ? '' : 'WHERE ${condiciones.join(' AND ')}'}
       GROUP BY n.comunidad
       ORDER BY rojos DESC, amarillos DESC, total DESC
-    ''', desde == null ? null : [desde.toIso8601String()]);
+    ''', argumentos.isEmpty ? null : argumentos);
     return filas.map(ResumenZona.fromMap).toList();
   }
 
   // ----------------------------------------------------------------- alertas
   Future<int> insertarAlerta(AlertaPendiente alerta) async {
     final base = await _base;
-    return base.insert(DbNutriLaGuajira.tablaAlertas, alerta.toMap());
+    return base.insert(DbNutriLaGuajira.tablaAlertas, <String, Object?>{
+      ...alerta.toMap(),
+      'autor_uid': alerta.autorUid ?? _autorVisible,
+    });
   }
 
   /// Alertas ordenadas por fecha de creación descendente, con el nombre del
@@ -370,15 +544,25 @@ class Repositorio {
   /// evaluaciones.
   Future<List<AlertaPendiente>> listarAlertas({EstadoAlerta? estado}) async {
     final base = await _base;
+    final condiciones = <String>[];
+    final argumentos = <Object?>[];
+    if (estado != null) {
+      condiciones.add('a.estado = ?');
+      argumentos.add(estado.clave);
+    }
+    if (_autorVisible != null) {
+      condiciones.add('(a.autor_uid = ? OR a.autor_uid IS NULL)');
+      argumentos.add(_autorVisible);
+    }
     final filas = await base.rawQuery('''
       SELECT a.*,
              n.nombres || ' ' || n.apellidos AS nombre_infante,
              n.comunidad AS rancheria
       FROM ${DbNutriLaGuajira.tablaAlertas} a
       LEFT JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = a.id_infante
-      ${estado == null ? '' : 'WHERE a.estado = ?'}
+      ${condiciones.isEmpty ? '' : 'WHERE ${condiciones.join(' AND ')}'}
       ORDER BY a.fecha_creacion DESC, a.id DESC
-    ''', estado == null ? null : [estado.clave]);
+    ''', argumentos.isEmpty ? null : argumentos);
     return filas.map(AlertaPendiente.fromMap).toList();
   }
 
@@ -402,6 +586,7 @@ class Repositorio {
   /// tabla local de alertas, que es pequeña, y ordena por idx_alerta_fecha.
   Future<List<AlertaPendiente>> alertasPorInfante(int idInfante) async {
     final base = await _base;
+    final filtro = _filtroVisible('a.autor_uid');
     final filas = await base.rawQuery(
       '''
       SELECT a.*,
@@ -409,10 +594,10 @@ class Repositorio {
              n.comunidad AS rancheria
       FROM ${DbNutriLaGuajira.tablaAlertas} a
       LEFT JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = a.id_infante
-      WHERE a.id_infante = ?
+      WHERE a.id_infante = ?${filtro.isEmpty ? '' : ' AND $filtro'}
       ORDER BY a.fecha_creacion DESC, a.id DESC
     ''',
-      [idInfante],
+      <Object?>[idInfante, ..._argsVisible],
     );
     return filas.map(AlertaPendiente.fromMap).toList();
   }

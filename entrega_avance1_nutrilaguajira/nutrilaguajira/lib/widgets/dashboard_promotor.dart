@@ -5,7 +5,6 @@ import '../data/models/resumen_zona.dart';
 import '../screens/mapa_riesgo_screen.dart';
 import '../screens/seleccion_nino_screen.dart';
 import '../services/fechas.dart';
-import '../services/preferencias_app.dart';
 import '../services/sync_manager.dart';
 import '../theme/semaforo.dart';
 import 'tarjeta_estado_sync.dart';
@@ -97,7 +96,6 @@ class DashboardPromotor extends StatelessWidget {
     super.key,
     required this.nombrePromotor,
     required this.estadoSync,
-    required this.preferencias,
     this.resumen,
     this.cargando = false,
     this.error = false,
@@ -110,9 +108,6 @@ class DashboardPromotor extends StatelessWidget {
 
   /// Estado de sincronización publicado por `AppServices.sync`.
   final ValueListenable<EstadoSync> estadoSync;
-
-  /// Origen de la última sincronización persistida (S8.4).
-  final PreferenciasApp preferencias;
 
   /// `null` mientras carga: se pinta el esqueleto con guiones.
   final ResumenDashboard? resumen;
@@ -212,9 +207,6 @@ class DashboardPromotor extends StatelessWidget {
           builder: (context, estado, _) => TarjetaEstadoSync(
             estado: estado,
             ultimoTamizaje: datos.ultimoTamizaje,
-            ultimaSincronizacion:
-                estado.ultimaSincronizacion ??
-                preferencias.ultimaSincronizacion,
             onSincronizar: onSincronizar,
           ),
         ),

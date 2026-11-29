@@ -27,7 +27,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 7;
+  static const int versionEsquema = 8;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -36,6 +36,7 @@ class DbNutriLaGuajira {
   static const String tablaReferenciasEdad = 'who_referencia_edad';
   static const String tablaAlertas = 'alertas_pendientes';
   static const String tablaCurvasReferencia = 'who_curvas_referencia';
+  static const String tablaEstadoSync = 'estado_sincronizacion';
 
   Database? _db;
   final List<Database> _conexionesAnteriores = [];
@@ -114,6 +115,13 @@ class DbNutriLaGuajira {
   /// CSV de assets. También se refrescan las curvas P3/P50/P97 para que el
   /// gráfico use los percentiles oficiales. Las evaluaciones ya guardadas no
   /// se recalculan (conservan su Z histórico).
+  ///
+  /// v7 -> v8: **autoría por cuenta**. Agrega `autor_uid` a `ninos`,
+  /// `evaluaciones` y `alertas_pendientes`, y la tabla
+  /// `estado_sincronizacion` (última subida confirmada por UID). Los registros
+  /// existentes quedan con `autor_uid = NULL`: no hay evidencia inequívoca de
+  /// quién los capturó, así que se conservan y se excluyen de la subida
+  /// automática. No se les asigna la primera cuenta que inicie sesión.
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await db.execute('ALTER TABLE $tablaEvaluaciones ADD COLUMN lat REAL');
@@ -217,6 +225,51 @@ class DbNutriLaGuajira {
       seedCurvasOms(lote);
       await lote.commit(noResult: true);
     }
+    if (oldVersion < 8) {
+      // Algunas bases muy antiguas (v1) pueden no tener todas las tablas; las
+      // que crean los bloques anteriores ya pueden traer `autor_uid`.
+      final tablas = (await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      )).map((fila) => fila['name'] as String).toSet();
+      Future<bool> tieneColumna(String tabla, String columna) async {
+        final info = await db.rawQuery('PRAGMA table_info($tabla)');
+        return info.any((fila) => fila['name'] == columna);
+      }
+
+      if (tablas.contains(tablaNinos) &&
+          !await tieneColumna(tablaNinos, 'autor_uid')) {
+        await db.execute('ALTER TABLE $tablaNinos ADD COLUMN autor_uid TEXT');
+      }
+      if (tablas.contains(tablaNinos)) {
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_nino_autor_sync ON $tablaNinos '
+          '(autor_uid, sincronizado)',
+        );
+      }
+      if (tablas.contains(tablaEvaluaciones) &&
+          !await tieneColumna(tablaEvaluaciones, 'autor_uid')) {
+        await db.execute(
+          'ALTER TABLE $tablaEvaluaciones ADD COLUMN autor_uid TEXT',
+        );
+      }
+      if (tablas.contains(tablaEvaluaciones)) {
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_eval_autor_sync ON '
+          '$tablaEvaluaciones (autor_uid, sincronizado)',
+        );
+      }
+      if (tablas.contains(tablaAlertas) &&
+          !await tieneColumna(tablaAlertas, 'autor_uid')) {
+        await db.execute('ALTER TABLE $tablaAlertas ADD COLUMN autor_uid TEXT');
+      }
+      if (tablas.contains(tablaAlertas)) {
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_alerta_autor ON '
+          '$tablaAlertas (autor_uid)',
+        );
+      }
+      await db.execute(_crearTablaEstadoSync);
+    }
   }
 
   /// DDL de `alertas_pendientes`, compartido por `onCreate` y `onUpgrade`.
@@ -233,9 +286,21 @@ class DbNutriLaGuajira {
       estado TEXT NOT NULL DEFAULT 'PENDIENTE',
       mensaje TEXT NOT NULL,
       fecha_envio TEXT,
+      autor_uid TEXT,
       FOREIGN KEY (id_infante) REFERENCES $tablaNinos (id) ON DELETE CASCADE,
       FOREIGN KEY (id_evaluacion) REFERENCES $tablaEvaluaciones (id)
         ON DELETE CASCADE
+    )
+  ''';
+
+  /// DDL del estado de sincronización por cuenta. Una fila por UID con la
+  /// última operación que Firestore confirmó con escrituras reales.
+  static const String _crearTablaEstadoSync =
+      '''
+    CREATE TABLE $tablaEstadoSync (
+      autor_uid TEXT PRIMARY KEY,
+      ultima_subida_confirmada TEXT,
+      updated_at TEXT NOT NULL
     )
   ''';
 
@@ -671,7 +736,8 @@ class DbNutriLaGuajira {
         created_at TEXT NOT NULL,
         uuid TEXT,
         sincronizado INTEGER NOT NULL DEFAULT 0,
-        updated_at TEXT
+        updated_at TEXT,
+        autor_uid TEXT
       )
       ''',
       '''
@@ -695,6 +761,7 @@ class DbNutriLaGuajira {
         z_peso_edad REAL,
         uuid TEXT,
         updated_at TEXT,
+        autor_uid TEXT,
         FOREIGN KEY (nino_id) REFERENCES $tablaNinos (id) ON DELETE CASCADE
       )
       ''',
@@ -704,14 +771,20 @@ class DbNutriLaGuajira {
       'CREATE INDEX idx_eval_fecha ON $tablaEvaluaciones (fecha DESC)',
       'CREATE INDEX idx_nino_sync ON $tablaNinos (sincronizado)',
       'CREATE INDEX idx_eval_sync ON $tablaEvaluaciones (sincronizado)',
+      'CREATE INDEX idx_nino_autor_sync ON $tablaNinos '
+          '(autor_uid, sincronizado)',
+      'CREATE INDEX idx_eval_autor_sync ON $tablaEvaluaciones '
+          '(autor_uid, sincronizado)',
       'CREATE UNIQUE INDEX idx_nino_uuid ON $tablaNinos (uuid)',
       'CREATE UNIQUE INDEX idx_eval_uuid ON $tablaEvaluaciones (uuid)',
       _crearTablaAlertas,
       'CREATE INDEX idx_alerta_estado ON $tablaAlertas (estado)',
       'CREATE INDEX idx_alerta_fecha ON $tablaAlertas (fecha_creacion DESC)',
+      'CREATE INDEX idx_alerta_autor ON $tablaAlertas (autor_uid)',
       _crearTablaReferenciasEdad,
       _crearTablaCurvasReferencia,
       _crearIndiceCurvaLookup,
+      _crearTablaEstadoSync,
     ];
 
     for (final sentencia in batch) {
@@ -818,6 +891,9 @@ class DbNutriLaGuajira {
           'uuid': generarUuidLocal('nino'),
           'sincronizado': 1,
           'updated_at': hoy.toIso8601String(),
+          // La semilla pertenece a la cuenta demo local; nunca se sube y no
+          // aparece al iniciar sesión con una cuenta institucional.
+          'autor_uid': 'local:promotor',
         }),
       );
     }
@@ -909,6 +985,7 @@ class DbNutriLaGuajira {
       'sincronizado': 1,
       'uuid': generarUuidLocal('eval'),
       'updated_at': fecha.toIso8601String(),
+      'autor_uid': 'local:promotor',
     });
   }
 }

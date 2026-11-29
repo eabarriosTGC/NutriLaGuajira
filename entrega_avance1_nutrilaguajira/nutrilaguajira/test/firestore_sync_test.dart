@@ -68,7 +68,7 @@ void main() {
       ),
       omitirSemilla: true,
     );
-    repo = Repositorio();
+    repo = Repositorio(autorActual: 'uid-prueba');
     await repo.contarNinos();
   });
 
@@ -139,8 +139,11 @@ void main() {
   test('al guardar, los registros nacen pendientes de sincronizar', () async {
     await sembrar();
     expect(await repo.contarPendientes(), 3); // 1 infante + 2 evaluaciones
-    expect(await repo.ninosPendientes(), hasLength(1));
-    expect(await repo.evaluacionesPendientes(), hasLength(2));
+    expect(await repo.ninosPendientes(autorUid: 'uid-prueba'), hasLength(1));
+    expect(
+      await repo.evaluacionesPendientes(autorUid: 'uid-prueba'),
+      hasLength(2),
+    );
   });
 
   test('sin red no intenta subir y conserva los pendientes', () async {
@@ -165,7 +168,9 @@ void main() {
 
   test('sube infantes y evaluaciones y los marca como sincronizados', () async {
     final (nino, _, _) = await sembrar();
-    final pendientesAntes = await repo.evaluacionesPendientes();
+    final pendientesAntes = await repo.evaluacionesPendientes(
+      autorUid: 'uid-prueba',
+    );
     final almacen = _AlmacenFalso();
 
     final resultado = await estrategia(almacen).sincronizar();
@@ -175,7 +180,7 @@ void main() {
     expect(resultado.evaluaciones, 2);
     expect(resultado.alertas, 1);
     expect(await repo.contarPendientes(), 0);
-    expect(await repo.ninosPendientes(), isEmpty);
+    expect(await repo.ninosPendientes(autorUid: 'uid-prueba'), isEmpty);
 
     final rutas = almacen.enviados.map((doc) => doc.ruta).toList();
     expect(rutas, contains('promotores/uid-prueba/ninos/${nino.uuid}'));

@@ -15,6 +15,7 @@ class Nino {
     this.uuid,
     this.sincronizado = false,
     this.updatedAt,
+    this.autorUid,
   });
 
   final int? id;
@@ -39,6 +40,13 @@ class Nino {
   /// Última modificación local (estrategia "última escritura gana").
   final DateTime? updatedAt;
 
+  /// Identidad que capturó el registro en este teléfono.
+  ///
+  /// Es el UID de Firebase o `local:<usuario>` para la cuenta demo. Se fija al
+  /// crear el infante y no cambia después. Un valor `null` identifica un
+  /// registro anterior a la autoría (esquema v8) y no se sube automáticamente.
+  final String? autorUid;
+
   String get nombreCompleto => '$nombres $apellidos'.trim();
 
   String get sexoEtiqueta => sexo == 'F' ? 'Femenino' : 'Masculino';
@@ -58,6 +66,7 @@ class Nino {
     if (uuid != null) 'uuid': uuid,
     'sincronizado': sincronizado ? 1 : 0,
     if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
+    'autor_uid': autorUid,
   };
 
   factory Nino.fromMap(Map<String, Object?> map) => Nino(
@@ -75,6 +84,7 @@ class Nino {
     updatedAt: map['updated_at'] == null
         ? null
         : DateTime.tryParse(map['updated_at'] as String),
+    autorUid: map['autor_uid'] as String?,
   );
 
   Nino copyWith({
@@ -89,6 +99,7 @@ class Nino {
     String? uuid,
     bool? sincronizado,
     DateTime? updatedAt,
+    String? autorUid,
   }) => Nino(
     id: id ?? this.id,
     nombres: nombres ?? this.nombres,
@@ -102,6 +113,7 @@ class Nino {
     uuid: uuid ?? this.uuid,
     sincronizado: sincronizado ?? this.sincronizado,
     updatedAt: updatedAt ?? this.updatedAt,
+    autorUid: autorUid ?? this.autorUid,
   );
 }
 

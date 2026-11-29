@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import '../app_services.dart';
 import '../data/models/resumen_zona.dart';
 import '../data/repositorio.dart';
-import '../services/preferencias_app.dart';
 import '../services/sync_manager.dart';
 import '../widgets/componentes.dart';
 import '../widgets/dashboard_promotor.dart';
@@ -36,13 +35,10 @@ final ValueNotifier<EstadoSync> _syncSinServicio = ValueNotifier(
 /// Todos los agregados salen de SQLite en una sola tanda de consultas en
 /// paralelo (`Future.wait`), porque el equipo objetivo es de gama baja (SC.3).
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.repo, this.preferencias, this.estadoSync});
+  const HomeScreen({super.key, this.repo, this.estadoSync});
 
   /// Inyectable para pruebas; por defecto usa `AppServices.repo`.
   final Repositorio? repo;
-
-  /// Inyectable para pruebas; por defecto usa `AppServices.preferencias`.
-  final PreferenciasApp? preferencias;
 
   /// Inyectable para pruebas; por defecto el notifier de `AppServices.sync`.
   final ValueListenable<EstadoSync>? estadoSync;
@@ -71,7 +67,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _estadoSync.addListener(_alCambiarSync);
     _datos = _cargarDashboard();
     if (AppServices.listo) {
-      unawaited(AppServices.sync.iniciar());
+      unawaited(AppServices.sync.iniciar(autorUid: Sesion.uid));
     }
   }
 
@@ -94,44 +90,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Repositorio? get _repo =>
       widget.repo ?? (AppServices.listo ? AppServices.repo : null);
 
-  PreferenciasApp get _preferencias =>
-      widget.preferencias ?? AppServices.preferencias;
-
-  /// Momento de la última sincronización ya volcado a `SharedPreferences`.
-  /// Evita reescribir la preferencia en cada notificación del `ValueNotifier`.
-  DateTime? _ultimaSincronizacionPersistida;
-
   /// La tarjeta de sincronización se actualiza sola; los agregados se recargan
   /// cuando cambia el número de pendientes (por ejemplo al terminar una
   /// sincronización en segundo plano), sin polling manual.
-  ///
-  /// También persiste el momento de la última sincronización exitosa (S8.4):
-  /// [EstadoSync] vive en memoria, así que sin esto la tarjeta volvería a decir
-  /// "Nunca se sincronizó" en cada arranque.
   void _alCambiarSync() {
-    _persistirUltimaSincronizacion();
     final pendientes = _estadoSync.value.pendientes;
     if (pendientes == _pendientesVisto) return;
     _pendientesVisto = pendientes;
     _recargar();
-  }
-
-  /// Vuelca la última sincronización exitosa a las preferencias.
-  ///
-  /// Best-effort: si `SharedPreferences` falla, el dashboard sigue funcionando
-  /// y la tarjeta cae al valor en memoria de [EstadoSync].
-  void _persistirUltimaSincronizacion() {
-    final momento = _estadoSync.value.ultimaSincronizacion;
-    if (momento == null || momento == _ultimaSincronizacionPersistida) return;
-    _ultimaSincronizacionPersistida = momento;
-    _preferencias
-        .registrarSincronizacion(momento)
-        .catchError(
-          (Object error) => debugPrint(
-            '[NutriLaGuajira] No se pudo guardar la última sincronización: '
-            '$error',
-          ),
-        );
   }
 
   /// Carga los cinco agregados en paralelo (SC.3).
@@ -148,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final resultados = await Future.wait<Object?>([
         repo.contarEvaluacionesDesde(desde),
         repo.contarCasosRojos(),
-        repo.contarPendientes(),
+        repo.contarPendientes(autorUid: Sesion.uid),
         repo.ultimaEvaluacionFecha(),
         repo.resumenPorRancheria(),
       ]);
@@ -232,7 +198,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   DashboardPromotor(
                     nombrePromotor: Sesion.nombre,
                     estadoSync: _estadoSync,
-                    preferencias: _preferencias,
                     resumen: carga?.resumen,
                     cargando:
                         snapshot.connectionState == ConnectionState.waiting,

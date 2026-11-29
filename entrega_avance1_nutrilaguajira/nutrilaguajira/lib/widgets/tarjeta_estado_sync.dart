@@ -29,7 +29,6 @@ class TarjetaEstadoSync extends StatelessWidget {
     super.key,
     required this.estado,
     this.ultimoTamizaje,
-    this.ultimaSincronizacion,
     this.onSincronizar,
   });
 
@@ -37,9 +36,6 @@ class TarjetaEstadoSync extends StatelessWidget {
 
   /// Fecha del último tamizaje registrado (`Repositorio.ultimaEvaluacionFecha`).
   final DateTime? ultimoTamizaje;
-
-  /// Última sincronización exitosa persistida (`PreferenciasApp`).
-  final DateTime? ultimaSincronizacion;
 
   final VoidCallback? onSincronizar;
 
@@ -58,6 +54,10 @@ class TarjetaEstadoSync extends StatelessWidget {
       icono = Icons.cloud_off;
       color = esquema.tertiary;
       titulo = 'Datos solo en este teléfono';
+    } else if (estado.pendientesSinAutor > 0) {
+      icono = Icons.cloud_done;
+      color = esquema.tertiary;
+      titulo = 'Sin pendientes de tu cuenta';
     } else if (!estado.enLinea) {
       icono = Icons.cloud_off;
       color = esquema.onSurfaceVariant;
@@ -68,10 +68,8 @@ class TarjetaEstadoSync extends StatelessWidget {
     }
 
     final pendientes = estado.pendientes;
-    // El parámetro es la fuente (lo hidrata el dashboard desde
-    // `PreferenciasApp`); el estado se usa solo como respaldo inmediato tras
-    // una sincronización exitosa en esta misma sesión.
-    final ultimaSync = ultimaSincronizacion ?? estado.ultimaSincronizacion;
+    final ultimaSync = estado.ultimaSubidaConfirmada;
+    final sinAutor = estado.pendientesSinAutor;
     final mensaje = estado.mensaje;
 
     return Card(
@@ -111,12 +109,18 @@ class TarjetaEstadoSync extends StatelessWidget {
               icono: Icons.monitor_weight_outlined,
             ),
             FilaDato(
-              etiqueta: 'Última sincronización',
+              etiqueta: 'Última subida confirmada',
               valor: ultimaSync == null
-                  ? 'Nunca se sincronizó'
+                  ? 'Nunca se subió desde esta cuenta'
                   : Fechas.conHora(ultimaSync),
               icono: Icons.history,
             ),
+            if (sinAutor > 0)
+              FilaDato(
+                etiqueta: 'Sin autor verificable (no se suben)',
+                valor: sinAutor == 1 ? '1 registro' : '$sinAutor registros',
+                icono: Icons.help_outline,
+              ),
             if (mensaje != null && mensaje.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(

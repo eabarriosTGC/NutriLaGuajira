@@ -10,9 +10,7 @@ import 'package:nutrilaguajira/screens/home_screen.dart';
 import 'package:nutrilaguajira/screens/mapa_riesgo_screen.dart';
 import 'package:nutrilaguajira/screens/seleccion_nino_screen.dart';
 import 'package:nutrilaguajira/services/firebase_auth_service.dart';
-import 'package:nutrilaguajira/services/preferencias_app.dart';
 import 'package:nutrilaguajira/services/sync_manager.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nutrilaguajira/theme/tema.dart';
 import 'package:nutrilaguajira/widgets/tarjeta_estado_sync.dart';
 
@@ -61,7 +59,7 @@ class _RepoFalso extends Repositorio {
   }
 
   @override
-  Future<int> contarPendientes() async {
+  Future<int> contarPendientes({String? autorUid}) async {
     _quizasFalla();
     return pendientes;
   }
@@ -107,7 +105,6 @@ Future<_ObservadorRutas> _montar(
   WidgetTester tester, {
   _RepoFalso? repo,
   ValueListenable<EstadoSync>? estadoSync,
-  PreferenciasApp? preferencias,
 }) async {
   final observador = _ObservadorRutas();
   tester.view.physicalSize = const Size(1200, 4200);
@@ -121,11 +118,7 @@ Future<_ObservadorRutas> _montar(
     MaterialApp(
       theme: construirTema(Brightness.light),
       navigatorObservers: <NavigatorObserver>[observador],
-      home: HomeScreen(
-        repo: repo ?? _RepoFalso(),
-        estadoSync: estadoSync,
-        preferencias: preferencias,
-      ),
+      home: HomeScreen(repo: repo ?? _RepoFalso(), estadoSync: estadoSync),
     ),
   );
   await tester.pumpAndSettle();
@@ -388,50 +381,32 @@ void main() {
     });
   });
 
-  // S8.4: `EstadoSync` vive en memoria, así que el dashboard debe volcar el
-  // momento exitoso a `SharedPreferences` o la tarjeta vuelve a decir "Nunca se
-  // sincronizó" en cada arranque.
-  group('persistencia de la última sincronización (S8.4)', () {
-    testWidgets('guarda el momento exitoso y sobrevive a una recarga', (
+  // La fecha ya no se persiste desde el dashboard: `FirestoreStrategy` la
+  // guarda en SQLite por cuenta y `SyncManager` la restaura. El dashboard solo
+  // pinta el estado que observa.
+  group('última subida confirmada por cuenta (S8.4)', () {
+    testWidgets('muestra la fecha que publica el estado de sincronización', (
       tester,
     ) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      final preferencias = await PreferenciasApp.cargar();
       final momento = DateTime(2026, 11, 28, 15, 45);
-      final estado = ValueNotifier<EstadoSync>(
-        const EstadoSync(enLinea: true, pendientes: 0),
+      await _montar(
+        tester,
+        estadoSync: ValueNotifier<EstadoSync>(
+          EstadoSync(enLinea: true, ultimaSubidaConfirmada: momento),
+        ),
       );
 
-      await _montar(tester, estadoSync: estado, preferencias: preferencias);
-      expect(preferencias.ultimaSincronizacion, isNull);
-
-      estado.value = EstadoSync(
-        enLinea: true,
-        pendientes: 1,
-        ultimaSincronizacion: momento,
-      );
-      await tester.pumpAndSettle();
-
-      expect(preferencias.ultimaSincronizacion, momento);
-
-      final recargada = await PreferenciasApp.cargar();
-      expect(recargada.ultimaSincronizacion, momento);
+      expect(find.text('Última subida confirmada'), findsOneWidget);
+      expect(find.text('28/11/2026 15:45'), findsOneWidget);
     });
 
-    testWidgets('sin sincronización previa no inventa una fecha', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      final preferencias = await PreferenciasApp.cargar();
-      final estado = ValueNotifier<EstadoSync>(
-        const EstadoSync(enLinea: true, pendientes: 2),
+    testWidgets('sin subida confirmada lo dice explícitamente', (tester) async {
+      await _montar(
+        tester,
+        estadoSync: ValueNotifier<EstadoSync>(const EstadoSync(enLinea: true)),
       );
 
-      await _montar(tester, estadoSync: estado, preferencias: preferencias);
-      estado.value = const EstadoSync(enLinea: true, pendientes: 0);
-      await tester.pumpAndSettle();
-
-      expect(preferencias.ultimaSincronizacion, isNull);
+      expect(find.text('Nunca se subió desde esta cuenta'), findsOneWidget);
     });
   });
 }

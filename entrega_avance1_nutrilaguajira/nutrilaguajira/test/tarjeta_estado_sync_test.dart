@@ -8,7 +8,7 @@ Future<void> _montar(
   WidgetTester tester, {
   required EstadoSync estado,
   DateTime? ultimoTamizaje,
-  DateTime? ultimaSincronizacion,
+  DateTime? ultimaSubidaConfirmada,
   VoidCallback? onSincronizar,
 }) async {
   tester.view.physicalSize = const Size(1000, 1600);
@@ -25,9 +25,17 @@ Future<void> _montar(
         body: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: TarjetaEstadoSync(
-            estado: estado,
+            estado: ultimaSubidaConfirmada == null
+                ? estado
+                : EstadoSync(
+                    enLinea: estado.enLinea,
+                    sincronizando: estado.sincronizando,
+                    pendientes: estado.pendientes,
+                    pendientesSinAutor: estado.pendientesSinAutor,
+                    ultimaSubidaConfirmada: ultimaSubidaConfirmada,
+                    mensaje: estado.mensaje,
+                  ),
             ultimoTamizaje: ultimoTamizaje,
-            ultimaSincronizacion: ultimaSincronizacion,
             onSincronizar: onSincronizar,
           ),
         ),
@@ -95,7 +103,7 @@ void main() {
       onSincronizar: () {},
     );
 
-    expect(find.text('Nunca se sincronizó'), findsOneWidget);
+    expect(find.text('Nunca se subió desde esta cuenta'), findsOneWidget);
     expect(find.text('21/11/2026 10:30'), findsOneWidget);
   });
 
@@ -105,7 +113,7 @@ void main() {
     await _montar(
       tester,
       estado: const EstadoSync(enLinea: true),
-      ultimaSincronizacion: DateTime(2026, 11, 22, 15, 5),
+      ultimaSubidaConfirmada: DateTime(2026, 11, 22, 15, 5),
       onSincronizar: () {},
     );
 
@@ -120,13 +128,13 @@ void main() {
       tester,
       estado: const EstadoSync(enLinea: true),
       ultimoTamizaje: DateTime(2026, 11, 21, 10, 30),
-      ultimaSincronizacion: DateTime(2026, 11, 22, 15, 5),
+      ultimaSubidaConfirmada: DateTime(2026, 11, 22, 15, 5),
       onSincronizar: () {},
     );
 
     expect(find.text('21/11/2026 10:30'), findsOneWidget);
     expect(find.text('22/11/2026 15:05'), findsOneWidget);
-    expect(find.text('Nunca se sincronizó'), findsNothing);
+    expect(find.text('Nunca se subió desde esta cuenta'), findsNothing);
     expect(find.text('Sin tamizajes registrados'), findsNothing);
   });
 
