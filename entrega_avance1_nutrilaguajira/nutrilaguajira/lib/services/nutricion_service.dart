@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../data/models/referencia_edad.dart';
 import '../data/models/referencia_who.dart';
+import 'formato_z.dart';
 
 /// Clasificacion del semaforo nutricional.
 ///
@@ -35,22 +36,33 @@ enum ClasificacionNutricional {
 class ReferenciaInterpolada {
   const ReferenciaInterpolada({
     required this.tallaCm,
-    required this.mediana,
-    required this.de,
+    required this.tipo,
+    required this.l,
+    required this.m,
+    required this.s,
     required this.interpolada,
   });
 
   final double tallaCm;
-  final double mediana;
-  final double de;
+  final TipoReferenciaPt tipo;
+
+  /// Parámetros LMS interpolados.
+  final double l;
+  final double m;
+  final double s;
+
+  /// Mediana (M). Alias legible para la interfaz.
+  double get mediana => m;
 
   /// false si la talla coincidio exactamente con una fila de la tabla.
   final bool interpolada;
 
   @override
   String toString() =>
-      'talla=${tallaCm.toStringAsFixed(1)} mediana=${mediana.toStringAsFixed(2)} '
-      'de=${de.toStringAsFixed(2)} interpolada=$interpolada';
+      'talla=${tallaCm.toStringAsFixed(1)} '
+      'tipo=${tipo.clave} L=${l.toStringAsFixed(4)} '
+      'M=${m.toStringAsFixed(2)} S=${s.toStringAsFixed(4)} '
+      'interpolada=$interpolada';
 }
 
 /// Resultado completo del tamizaje. Es un objeto puro (sin Flutter ni SQLite)
@@ -87,11 +99,11 @@ class ResultadoNutricional {
   final double? zTallaEdad;
   final double? zPesoEdad;
 
-  String get zTexto => zPesoTalla.toStringAsFixed(2);
+  String get zTexto => formatearZ(zPesoTalla);
 
-  String get zTallaEdadTexto => zTallaEdad?.toStringAsFixed(2) ?? 'N/D';
+  String get zTallaEdadTexto => formatearZOpcional(zTallaEdad);
 
-  String get zPesoEdadTexto => zPesoEdad?.toStringAsFixed(2) ?? 'N/D';
+  String get zPesoEdadTexto => formatearZOpcional(zPesoEdad);
 
   /// Texto compacto que se guarda en `evaluaciones.observacion`.
   String get observacion => criterios.join(' | ');
@@ -104,8 +116,8 @@ class ResultadoNutricional {
 /// Peso/Talla + MUAC + edema (regla clinica aprobada).
 ///
 /// No depende de Flutter ni de SQLite: recibe las tablas de referencia por
-/// inyeccion, de modo que las tablas DEMO puedan reemplazarse por las OMS
-/// completas sin tocar la logica ni las pruebas.
+/// inyeccion; las tablas oficiales viven en CSV y pueden actualizarse sin
+/// tocar la logica ni las pruebas.
 class NutricionService {
   NutricionService(
     List<ReferenciaWho> referencias, {
@@ -139,7 +151,12 @@ class NutricionService {
   static const int edadMinMeses = 0;
   static const int edadMaxMeses = 59;
 
-  /// Interpola linealmente mediana y DE segun sexo y talla.
+  /// Interpola linealmente L, M y S segun sexo, edad y talla.
+  ///
+  /// La OMS publica dos tablas P/T que se solapan en talla: **longitud**
+  /// (niño acostado, 0-23 meses) y **talla** (niño de pie, 24-59 meses). A una
+  /// misma talla la mediana difiere, por eso [edadMeses] decide la tabla. Si no
+  /// se conoce la edad se usa la de longitud cuando la talla esta cubierta.
   ///
   /// Si la talla cae fuera del rango tabulado se usa el extremo mas cercano
   /// (y se informa con [ReferenciaInterpolada.interpolada] = true), de modo
@@ -147,41 +164,63 @@ class NutricionService {
   ReferenciaInterpolada referenciaPara({
     required String sexo,
     required double tallaCm,
+    int? edadMeses,
   }) {
     final sexoNormalizado = sexo.toUpperCase();
-    final filas = _referencias.where((r) => r.sexo == sexoNormalizado).toList()
-      ..sort((a, b) => a.tallaCm.compareTo(b.tallaCm));
-
-    if (filas.isEmpty) {
+    final delSexo = _referencias
+        .where((r) => r.sexo == sexoNormalizado)
+        .toList();
+    if (delSexo.isEmpty) {
       throw StateError(
         'La tabla de referencia no contiene filas para el sexo "$sexoNormalizado"',
       );
     }
 
-    if (filas.length == 1) {
-      return ReferenciaInterpolada(
-        tallaCm: tallaCm,
-        mediana: filas.first.mediana,
-        de: filas.first.de,
-        interpolada: false,
+    final tipo = edadMeses == null
+        ? null
+        : (edadMeses < 24 ? TipoReferenciaPt.longitud : TipoReferenciaPt.talla);
+    var filas = tipo == null
+        ? delSexo
+        : delSexo.where((r) => r.tipo == tipo).toList();
+    if (tipo == null) {
+      // Sin edad: se prefiere la tabla de longitud si cubre la talla; si no,
+      // la de talla (por ejemplo, tallas > 110 cm).
+      final longitud = delSexo
+          .where((r) => r.tipo == TipoReferenciaPt.longitud)
+          .toList();
+      final usaLongitud =
+          longitud.isNotEmpty && tallaCm <= longitud.last.tallaCm;
+      filas = usaLongitud
+          ? longitud
+          : delSexo.where((r) => r.tipo == TipoReferenciaPt.talla).toList();
+    }
+    if (filas.isEmpty) {
+      throw StateError(
+        'La tabla de referencia no contiene filas para el sexo '
+        '"$sexoNormalizado" y la edad ${edadMeses ?? "desconocida"} meses',
       );
+    }
+    filas.sort((a, b) => a.tallaCm.compareTo(b.tallaCm));
+
+    ReferenciaInterpolada desde(ReferenciaWho fila, bool interpolada) =>
+        ReferenciaInterpolada(
+          tallaCm: tallaCm,
+          tipo: fila.tipo,
+          l: fila.l,
+          m: fila.m,
+          s: fila.s,
+          interpolada: interpolada,
+        );
+
+    if (filas.length == 1) {
+      return desde(filas.first, false);
     }
 
     if (tallaCm <= filas.first.tallaCm) {
-      return ReferenciaInterpolada(
-        tallaCm: tallaCm,
-        mediana: filas.first.mediana,
-        de: filas.first.de,
-        interpolada: tallaCm != filas.first.tallaCm,
-      );
+      return desde(filas.first, tallaCm != filas.first.tallaCm);
     }
     if (tallaCm >= filas.last.tallaCm) {
-      return ReferenciaInterpolada(
-        tallaCm: tallaCm,
-        mediana: filas.last.mediana,
-        de: filas.last.de,
-        interpolada: tallaCm != filas.last.tallaCm,
-      );
+      return desde(filas.last, tallaCm != filas.last.tallaCm);
     }
 
     for (var i = 0; i < filas.length - 1; i++) {
@@ -192,41 +231,23 @@ class NutricionService {
       // Coincidencia exacta con un extremo: se devuelve la fila tal cual,
       // sin interpolar. Evita que un factor 1.0 introduzca error de coma
       // flotante justo en los bordes de clasificacion (Z = -2, Z = -1...).
-      if (tallaCm == inferior.tallaCm) {
-        return ReferenciaInterpolada(
-          tallaCm: tallaCm,
-          mediana: inferior.mediana,
-          de: inferior.de,
-          interpolada: false,
-        );
-      }
-      if (tallaCm == superior.tallaCm) {
-        return ReferenciaInterpolada(
-          tallaCm: tallaCm,
-          mediana: superior.mediana,
-          de: superior.de,
-          interpolada: false,
-        );
-      }
+      if (tallaCm == inferior.tallaCm) return desde(inferior, false);
+      if (tallaCm == superior.tallaCm) return desde(superior, false);
 
       final rango = superior.tallaCm - inferior.tallaCm;
       final factor = rango == 0 ? 0.0 : (tallaCm - inferior.tallaCm) / rango;
       return ReferenciaInterpolada(
         tallaCm: tallaCm,
-        mediana:
-            inferior.mediana + (superior.mediana - inferior.mediana) * factor,
-        de: inferior.de + (superior.de - inferior.de) * factor,
+        tipo: inferior.tipo,
+        l: inferior.l + (superior.l - inferior.l) * factor,
+        m: inferior.m + (superior.m - inferior.m) * factor,
+        s: inferior.s + (superior.s - inferior.s) * factor,
         interpolada: true,
       );
     }
 
     // Inalcanzable por los guardas anteriores; se deja por seguridad.
-    return ReferenciaInterpolada(
-      tallaCm: tallaCm,
-      mediana: filas.last.mediana,
-      de: filas.last.de,
-      interpolada: true,
-    );
+    return desde(filas.last, true);
   }
 
   /// Busca la fila LMS para un índice, sexo y mes exacto (0..59).
@@ -255,8 +276,8 @@ class NutricionService {
 
   /// Z-score LMS: `((X/M)^L - 1) / (L*S)`, o `ln(X/M)/S` cuando `L = 0`.
   ///
-  /// Con la tabla DEMO (`L = 1`) se reduce a `(X - M) / S`. Al reemplazar el CSV
-  /// por las tablas OMS oficiales (también LMS) no hay que tocar esta fórmula.
+  /// Es la formula oficial de los WHO Child Growth Standards (2006). Con
+  /// `L = 1` se reduce a `(X - M) / S`.
   static double zLms({
     required double x,
     required double l,
@@ -291,12 +312,23 @@ class NutricionService {
   }) {
     if (validarRangos) _validarRangos(pesoKg, tallaCm, muacCm, edadMeses);
 
-    final referencia = referenciaPara(sexo: sexo, tallaCm: tallaCm);
-    if (referencia.de <= 0) {
-      throw StateError('Desviacion estandar invalida (<= 0) en la tabla DEMO');
+    final referencia = referenciaPara(
+      sexo: sexo,
+      tallaCm: tallaCm,
+      edadMeses: edadMeses,
+    );
+    if (referencia.m <= 0 || referencia.s <= 0) {
+      throw StateError(
+        'Parámetros LMS inválidos (M=${referencia.m}, S=${referencia.s})',
+      );
     }
 
-    final z = (pesoKg - referencia.mediana) / referencia.de;
+    final z = zLms(
+      x: pesoKg,
+      l: referencia.l,
+      m: referencia.m,
+      s: referencia.s,
+    );
 
     final criterios = <String>[];
     // Se clasifica con el Z redondeado a 2 decimales (los mismos que se
@@ -306,15 +338,15 @@ class NutricionService {
     final porZ = _clasificarPorZ(_redondearZ(z));
 
     criterios.add(
-      'P/T: ${pesoKg.toStringAsFixed(2)} kg con mediana '
-      '${referencia.mediana.toStringAsFixed(2)} kg y DE '
-      '${referencia.de.toStringAsFixed(2)} kg para '
+      'P/T: ${pesoKg.toStringAsFixed(2)} kg con L '
+      '${referencia.l.toStringAsFixed(4)}, M '
+      '${referencia.m.toStringAsFixed(2)} kg y S '
+      '${referencia.s.toStringAsFixed(4)} para '
       '${referencia.tallaCm.toStringAsFixed(1)} cm '
-      '(${referencia.interpolada ? 'valor interpolado' : 'valor exacto de tabla'}).',
+      '(${referencia.tipo.etiqueta}; '
+      '${referencia.interpolada ? 'valor interpolado' : 'valor exacto de tabla'}).',
     );
-    criterios.add(
-      'Z Peso/Talla = ${z.toStringAsFixed(2)} -> ${porZ.etiqueta}.',
-    );
+    criterios.add('Z Peso/Talla = ${formatearZ(z)} -> ${porZ.etiqueta}.');
 
     // T/E y P/E: se calculan con LMS y se reportan, pero NO clasifican.
     double? zTallaEdad;
@@ -336,13 +368,13 @@ class NutricionService {
         'T/E: ${tallaCm.toStringAsFixed(1)} cm con M '
         '${refTe.m.toStringAsFixed(2)} y S ${refTe.s.toStringAsFixed(2)} '
         '(L ${refTe.l.toStringAsFixed(2)}) -> Z = '
-        '${zTallaEdad.toStringAsFixed(2)} (informativo, no clasifica).',
+        '${formatearZ(zTallaEdad)} (informativo, no clasifica).',
       );
       criterios.add(
         'P/E: ${pesoKg.toStringAsFixed(2)} kg con M '
         '${refPe.m.toStringAsFixed(2)} y S ${refPe.s.toStringAsFixed(2)} '
         '(L ${refPe.l.toStringAsFixed(2)}) -> Z = '
-        '${zPesoEdad.toStringAsFixed(2)} (informativo, no clasifica).',
+        '${formatearZ(zPesoEdad)} (informativo, no clasifica).',
       );
     } else {
       criterios.add(

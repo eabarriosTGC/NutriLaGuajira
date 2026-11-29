@@ -73,15 +73,15 @@ valores (la app acepta coma o punto decimal: `8,7` = `8.7`).
 
 | Caso a verificar | Infante | Peso | Talla | MUAC | Edema | Resultado esperado |
 |---|---|---|---|---|---|---|
-| **Verde** | José Ángel Epieyú Uriana | `9,5` | `75` | `13,5` | No | VERDE · Z = **+0.32** |
-| **Amarillo** | Yuliana Andrea Ipuana Pushaina | `8,7` | `80` | `12,2` | No | AMARILLO · Z = **−1.20** |
-| **Rojo por Z** | Andrés David Jusayú González | `8,8` | `85` | `12,0` | No | ROJO · Z = **−2.27** |
-| **Rojo por edema** | Andrés David Jusayú González | `12` | `86` | `12,4` | **Sí** | ROJO · Z = **+0.43** |
+| **Verde** | José Ángel Epieyú Uriana | `9,5` | `75` | `13,5` | No | VERDE · Z = **0.00** |
+| **Amarillo** | Yuliana Andrea Ipuana Pushaina | `8,7` | `80` | `12,2` | No | AMARILLO · Z = **−1.70** |
+| **Rojo por Z** | Andrés David Jusayú González | `8,8` | `85` | `12,0` | No | ROJO · Z = **−3.64** |
+| **Rojo por edema** | Andrés David Jusayú González | `12` | `86` | `12,4` | **Sí** | ROJO · Z = **+0.09** |
 
 El último es el caso más importante: **el Z-score es normal (verde) pero el
 edema bilateral fuerza ROJO**. Si ese da verde, hay un bug real.
 
-Los cuatro Z-scores también se pueden reproducir sin la app:
+Los Z-scores también se pueden reproducir sin la app:
 
 ```bash
 cd entrega_avance1_nutrilaguajira/nutrilaguajira
@@ -159,8 +159,9 @@ la talla, el sexo y la edad en meses.
 - **GPS, reportes PDF/CSV y SMS** aparecen bloqueados en el menú: son del
   próximo sprint, a propósito.
 - **No hay sincronización ni respaldo en la nube**: todo es local.
-- **La tabla de referencia es DEMO** (28 filas, 45–110 cm). No es validación
-  clínica; la versión final usa las tablas OMS completas.
+- **Las tablas de referencia son las OMS 2006 (LMS)** para P/T, T/E y P/E.
+  Siguen siendo un prototipo académico: falta validar los puntos de corte contra
+  el anexo de la Resolución 2465 de 2016.
 - **El login no tiene seguridad real**: la clave está en texto plano en SQLite,
   es una puerta de entrada del prototipo.
 - **No se pueden editar ni borrar evaluaciones** desde la interfaz.

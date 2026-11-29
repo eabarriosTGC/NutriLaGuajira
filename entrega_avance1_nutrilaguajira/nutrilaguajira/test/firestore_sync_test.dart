@@ -61,10 +61,10 @@ void main() {
     DbNutriLaGuajira.instance.configurarParaPruebas(
       ruta: '${temporal.path}/nutrilaguajira.db',
       referencias: ReferenciasLoader.desdeCsv(
-        File('assets/who_referencia_demo.csv').readAsStringSync(),
+        File('assets/who_referencia_pt.csv').readAsStringSync(),
       ),
       referenciasEdad: ReferenciasEdadLoader.desdeCsv(
-        File('assets/who_edad_demo.csv').readAsStringSync(),
+        File('assets/who_referencia_edad.csv').readAsStringSync(),
       ),
       omitirSemilla: true,
     );

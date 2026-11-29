@@ -21,10 +21,9 @@ enum IndiceAntropometrico {
 /// Fila de referencia por edad en formato **LMS** (L, M, S).
 ///
 /// El motor calcula el Z con `((X/M)^L - 1) / (L*S)` (o `ln(X/M)/S` si L=0).
-/// `S` es la escala **relativa** del LMS (no la DE absoluta). La tabla embarcada
-/// hoy es **DEMO** (`who_edad_demo.csv`): usa `L=1` y `S = DE/M`, de modo que la
-/// formula se reduce a `(X/M - 1)/S = (X - M)/DE`. Al reemplazar el CSV por las
-/// tablas OMS oficiales (tambien LMS) no hay que tocar codigo.
+/// `S` es la escala **relativa** del LMS (no la DE absoluta). La tabla
+/// embarcada (`assets/who_referencia_edad.csv`) contiene los parámetros LMS
+/// oficiales de la OMS para Talla/Edad y Peso/Edad.
 class ReferenciaEdad {
   const ReferenciaEdad({
     required this.indice,

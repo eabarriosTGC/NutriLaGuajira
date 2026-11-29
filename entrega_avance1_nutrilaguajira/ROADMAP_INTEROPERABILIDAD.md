@@ -209,8 +209,8 @@ modelo local: el mapper es una capa de servicios que se ejecuta al sincronizar.
 Estas deudas son independientes de la interoperabilidad y **sí** pueden abordarse
 en el Sprint 4 técnico:
 
-- **T/E y P/E**: motor + migración implementados con tabla **DEMO**; falta la
-  tabla OMS oficial (**Gate 1**).
+- **T/E y P/E**: motor + migración implementados con las **tablas oficiales
+  OMS 2006 (LMS)** para P/T, T/E y P/E (esquema v7).
 - **`historial_screen`**: `setState` con callback que devuelve un `Future` (deuda
   de mantenimiento detectada en el Sprint 3).
 - **TTF opcional para el PDF** (hoy Helvetica cubre Latin-1; el guion largo

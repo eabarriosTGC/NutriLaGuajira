@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'db_nutrilaguajira.dart';
 import 'models/alerta_pendiente.dart';
+import 'models/curva_referencia.dart';
 import 'models/evaluacion.dart';
 import 'models/evaluacion_reporte.dart';
 import 'models/nino.dart';
@@ -223,6 +224,46 @@ class Repositorio {
     }
   }
 
+  // ------------------------------------------------------- indicadores (UI)
+  /// Fecha del tamizaje más reciente (`null` si todavía no hay evaluaciones).
+  //
+  // Una sola fila agregada; la resuelve idx_eval_fecha sin ordenar en memoria.
+  Future<DateTime?> ultimaEvaluacionFecha() async {
+    final base = await _base;
+    final filas = await base.rawQuery(
+      'SELECT MAX(fecha) AS ultima FROM ${DbNutriLaGuajira.tablaEvaluaciones}',
+    );
+    final ultima = filas.first['ultima'] as String?;
+    return ultima == null ? null : DateTime.tryParse(ultima);
+  }
+
+  /// Tamizajes registrados desde [desde] (para "tamizajes esta semana").
+  //
+  // El rango lo resuelve idx_eval_fecha (fecha DESC).
+  Future<int> contarEvaluacionesDesde(DateTime desde) async {
+    final base = await _base;
+    final total = await base.rawQuery(
+      'SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaEvaluaciones} '
+      'WHERE fecha >= ?',
+      [desde.toIso8601String()],
+    );
+    return Sqflite.firstIntValue(total) ?? 0;
+  }
+
+  /// Evaluaciones con semáforo ROJO (casos detectados en el dispositivo).
+  //
+  // Sin índice dedicado en `color`: es un COUNT(*) con filtro sobre una tabla
+  // local acotada, suficiente para gama baja (SC.3).
+  Future<int> contarCasosRojos() async {
+    final base = await _base;
+    final total = await base.rawQuery(
+      'SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaEvaluaciones} '
+      'WHERE color = ?',
+      ['rojo'],
+    );
+    return Sqflite.firstIntValue(total) ?? 0;
+  }
+
   // ---------------------------------------------------------------- reportes
   /// Comunidades/rancherías distintas registradas (para el filtro del reporte).
   Future<List<String>> comunidades() async {
@@ -355,6 +396,27 @@ class Repositorio {
     );
   }
 
+  /// Alertas SMS de un infante, para el timeline de la ficha del niño.
+  ///
+  /// Una sola sentencia con JOIN (sin N+1); el filtro por infante recorre la
+  /// tabla local de alertas, que es pequeña, y ordena por idx_alerta_fecha.
+  Future<List<AlertaPendiente>> alertasPorInfante(int idInfante) async {
+    final base = await _base;
+    final filas = await base.rawQuery(
+      '''
+      SELECT a.*,
+             n.nombres || ' ' || n.apellidos AS nombre_infante,
+             n.comunidad AS rancheria
+      FROM ${DbNutriLaGuajira.tablaAlertas} a
+      LEFT JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = a.id_infante
+      WHERE a.id_infante = ?
+      ORDER BY a.fecha_creacion DESC, a.id DESC
+    ''',
+      [idInfante],
+    );
+    return filas.map(AlertaPendiente.fromMap).toList();
+  }
+
   // ------------------------------------------------------------- referencias
   Future<List<ReferenciaWho>> referencias() async {
     final base = await _base;
@@ -373,5 +435,25 @@ class Repositorio {
       orderBy: 'indice ASC, sexo ASC, edad_meses ASC',
     );
     return filas.map(ReferenciaEdad.fromMap).toList();
+  }
+
+  /// Curvas oficiales P3/P50/P97 de [indice] (`talla_edad`|`peso_edad`) para
+  /// [sexo], ordenadas por edad para dibujar el gráfico de evolución.
+  ///
+  /// Una sola sentencia, con solo las columnas necesarias; la resuelve
+  /// idx_curva_lookup (indice, sexo, edad_meses), sin ordenar en memoria.
+  Future<List<CurvaReferencia>> curvasReferencia({
+    required String indice,
+    required String sexo,
+  }) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaCurvasReferencia,
+      columns: ['indice', 'sexo', 'edad_meses', 'p3', 'p50', 'p97'],
+      where: 'indice = ? AND sexo = ?',
+      whereArgs: [indice, sexo.toUpperCase()],
+      orderBy: 'edad_meses ASC',
+    );
+    return filas.map(CurvaReferencia.fromMap).toList();
   }
 }

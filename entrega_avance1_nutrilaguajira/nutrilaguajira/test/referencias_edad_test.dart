@@ -4,12 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/data/models/referencia_edad.dart';
 import 'package:nutrilaguajira/services/referencias_edad_loader.dart';
 
-/// Pruebas del parser/loader de la tabla por edad (LMS, DEMO).
+/// Pruebas del parser/loader de la tabla por edad (LMS, OMS 2006).
 void main() {
   late List<ReferenciaEdad> referencias;
 
   setUpAll(() {
-    final csv = File('assets/who_edad_demo.csv').readAsStringSync();
+    final csv = File('assets/who_referencia_edad.csv').readAsStringSync();
     referencias = ReferenciasEdadLoader.desdeCsv(csv);
   });
 
@@ -36,7 +36,7 @@ void main() {
     );
   });
 
-  test('los valores clave de 12 meses coinciden con la DEMO', () {
+  test('los valores clave de 12 meses coinciden con la OMS 2006', () {
     final te = referencias.firstWhere(
       (r) =>
           r.indice == IndiceAntropometrico.tallaEdad &&
@@ -51,13 +51,11 @@ void main() {
     );
 
     expect(te.l, 1.0);
-    expect(te.m, closeTo(75.70, 0.001));
-    expect(te.s, closeTo(0.03170, 1e-5));
-    expect(te.s * te.m, closeTo(2.40, 1e-3));
-    expect(pe.l, 1.0);
-    expect(pe.m, closeTo(9.60, 0.001));
-    expect(pe.s, closeTo(0.11458, 1e-5));
-    expect(pe.s * pe.m, closeTo(1.10, 1e-3));
+    expect(te.m, closeTo(75.7488, 1e-4));
+    expect(te.s, closeTo(0.03137, 1e-5));
+    expect(pe.l, closeTo(0.0644, 1e-6));
+    expect(pe.m, closeTo(9.6479, 1e-4));
+    expect(pe.s, closeTo(0.10925, 1e-5));
   });
 
   test('ignora comentarios, encabezado y filas inválidas', () {

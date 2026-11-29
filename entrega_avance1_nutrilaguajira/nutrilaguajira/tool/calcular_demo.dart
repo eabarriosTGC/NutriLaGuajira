@@ -12,7 +12,7 @@ import 'package:nutrilaguajira/services/nutricion_service.dart';
 import 'package:nutrilaguajira/services/referencias_csv.dart';
 
 void main() {
-  final csv = File('assets/who_referencia_demo.csv').readAsStringSync();
+  final csv = File('assets/who_referencia_pt.csv').readAsStringSync();
   final servicio = NutricionService(ReferenciasCsv.parsear(csv));
 
   final casos = <List<Object>>[
@@ -51,7 +51,7 @@ void main() {
 
   stdout.writeln('=' * 96);
   stdout.writeln(
-    'Casos semilla de NutriLaGuajira (tabla DEMO, no validación clínica)',
+    'Casos semilla de NutriLaGuajira (tablas OMS 2006, prototipo académico)',
   );
   stdout.writeln('=' * 96);
   for (final caso in casos) {

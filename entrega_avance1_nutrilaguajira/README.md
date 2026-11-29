@@ -14,6 +14,12 @@ deshabilitados en la interfaz.
 > clínica final usará las tablas OMS completas y la normativa colombiana
 > (Resolución 2465 de 2016 / Resolución 115 de 2026).
 
+> **Actualización posterior (Sprint 4 / Gate 1).** Este documento describe el
+> entregable **histórico** del Avance 1. El proyecto actual ya integró las
+> tablas **oficiales OMS 2006 (LMS)** para Peso/Talla, Talla/Edad y Peso/Edad
+> (esquema v7); ver `../ESTADO.md`. Los nombres de assets y la sección 6.4 se
+> conservan como referencia histórica y ya no reflejan el estado del código.
+
 > **¿Vas a probar el APK?** Sigue [`../COMO_PROBAR.md`](../COMO_PROBAR.md):
 > instalación, credenciales, los valores exactos de cada caso verde/amarillo/rojo,
 > validaciones, prueba de persistencia y plantilla para reportar hallazgos.

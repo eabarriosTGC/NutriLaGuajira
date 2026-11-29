@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../data/models/evaluacion_reporte.dart';
+import 'formato_z.dart';
 
 /// Estado nutricional por el que se puede filtrar un reporte.
 ///
@@ -185,9 +186,9 @@ class ReporteCsvService {
     e.tallaCm.toStringAsFixed(1),
     e.perimetroBraquialCm.toStringAsFixed(1),
     e.edema ? 'Sí' : 'No',
-    e.zPesoTalla.toStringAsFixed(2),
-    e.zTallaEdad?.toStringAsFixed(2) ?? '',
-    e.zPesoEdad?.toStringAsFixed(2) ?? '',
+    formatearZ(e.zPesoTalla),
+    formatearZOpcional(e.zTallaEdad, vacio: ''),
+    formatearZOpcional(e.zPesoEdad, vacio: ''),
     e.clasificacionNutricional,
     e.latitud?.toStringAsFixed(5) ?? '',
     e.longitud?.toStringAsFixed(5) ?? '',

@@ -23,10 +23,10 @@ void main() {
 
   Future<void> abrirBase({bool omitirSemilla = false}) async {
     final referencias = ReferenciasLoader.desdeCsv(
-      File('assets/who_referencia_demo.csv').readAsStringSync(),
+      File('assets/who_referencia_pt.csv').readAsStringSync(),
     );
     final referenciasEdad = ReferenciasEdadLoader.desdeCsv(
-      File('assets/who_edad_demo.csv').readAsStringSync(),
+      File('assets/who_referencia_edad.csv').readAsStringSync(),
     );
     DbNutriLaGuajira.instance.configurarParaPruebas(
       ruta: '${temporal.path}/nutrilaguajira.db',
@@ -80,9 +80,9 @@ void main() {
 
   test('la tabla de referencia se carga desde el CSV a SQLite', () async {
     final referencias = await repo.referencias();
-    expect(referencias.length, 28);
-    expect(referencias.where((r) => r.sexo == 'M').length, 14);
-    expect(referencias.where((r) => r.sexo == 'F').length, 14);
+    expect(referencias.length, 484);
+    expect(referencias.where((r) => r.sexo == 'M').length, 242);
+    expect(referencias.where((r) => r.sexo == 'F').length, 242);
   });
 
   test('el login demo acepta promotor/demo123 y rechaza otra clave', () async {
@@ -248,8 +248,11 @@ void main() {
     // Abre con el esquema actual (v2): dispara onUpgrade.
     DbNutriLaGuajira.instance.configurarParaPruebas(
       ruta: ruta,
+      referencias: ReferenciasLoader.desdeCsv(
+        File('assets/who_referencia_pt.csv').readAsStringSync(),
+      ),
       referenciasEdad: ReferenciasEdadLoader.desdeCsv(
-        File('assets/who_edad_demo.csv').readAsStringSync(),
+        File('assets/who_referencia_edad.csv').readAsStringSync(),
       ),
       omitirSemilla: true,
     );

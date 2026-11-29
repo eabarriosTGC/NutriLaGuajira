@@ -6,6 +6,7 @@ import '../services/edad.dart';
 import '../services/fechas.dart';
 import '../widgets/componentes.dart';
 import 'evaluacion_form_screen.dart';
+import 'nino_detalle_screen.dart';
 import 'nino_form_screen.dart';
 
 /// Paso previo al tamizaje: elegir el infante (o registrar uno nuevo).
@@ -40,6 +41,14 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
   Future<void> _irAEvaluacion(Nino nino) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => EvaluacionFormScreen(nino: nino)),
+    );
+    if (mounted) _recargar();
+  }
+
+  /// Abre la ficha del niño sin tocar el flujo de tamizaje de la fila.
+  Future<void> _irAFicha(Nino nino) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => NinoDetalleScreen(nino: nino)),
     );
     if (mounted) _recargar();
   }
@@ -126,7 +135,17 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
                             'Nacimiento: ${Fechas.corta(nino.fechaNacimiento)}',
                           ),
                           isThreeLine: true,
-                          trailing: const Icon(Icons.chevron_right),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Ficha del niño',
+                                onPressed: () => _irAFicha(nino),
+                                icon: const Icon(Icons.assignment_ind),
+                              ),
+                              const Icon(Icons.chevron_right),
+                            ],
+                          ),
                           onTap: () => _irAEvaluacion(nino),
                         ),
                       );

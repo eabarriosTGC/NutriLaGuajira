@@ -38,7 +38,7 @@ class Evaluacion {
   final bool edema;
   final double zPesoTalla;
 
-  /// Z Talla/Edad y Z Peso/Edad (tabla por edad DEMO). Son informativos y
+  /// Z Talla/Edad y Z Peso/Edad (tabla LMS OMS). Son informativos y
   /// quedan `null` en evaluaciones anteriores a la migración v4.
   final double? zTallaEdad;
   final double? zPesoEdad;

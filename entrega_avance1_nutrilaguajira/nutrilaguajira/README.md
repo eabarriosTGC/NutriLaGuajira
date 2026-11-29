@@ -28,7 +28,7 @@ lib/
   main.dart                 arranque, tema, localización es y pantalla de carga
   app_services.dart         localizador de dependencias + sesión en memoria
   data/
-    db_nutrilaguajira.dart  esquema SQLite, semilla y carga de la tabla DEMO
+    db_nutrilaguajira.dart  esquema SQLite, semilla y carga de tablas OMS
     repositorio.dart        consultas (login, infantes, evaluaciones)
     models/                 Nino, Usuario, Evaluacion, ReferenciaWho
   services/
@@ -47,7 +47,8 @@ lib/
   widgets/                  componentes reutilizables
 test/                       pruebas automatizadas (motor, UI, SQLite, sync)
 tool/calcular_demo.dart     recalcula los casos semilla (dart run)
-assets/who_referencia_demo.csv   tabla de referencia DEMO
+assets/who_referencia_pt.csv     tabla oficial P/T (OMS, LMS)
+assets/who_referencia_edad.csv   tablas oficiales T/E y P/E (OMS, LMS)
 ```
 
 ## Documentos de diseño
@@ -62,6 +63,7 @@ assets/who_referencia_demo.csv   tabla de referencia DEMO
 
 ## Aviso
 
-Prototipo académico. **No sustituye diagnóstico médico.** Tabla de referencia en
-modo demostración (DEMO); la versión final usará las tablas OMS completas y la
-Resolución 2465 de 2016 / Resolución 115 de 2026.
+Prototipo académico. **No sustituye diagnóstico médico.** El cálculo usa los
+estándares OMS 2006 en formato LMS (Peso/Talla, Talla/Edad y Peso/Edad). La
+aplicación normativa de la Resolución 2465 de 2016 / Resolución 115 de 2026
+(puntos de corte y anexos) debe validarse antes de uso clínico.

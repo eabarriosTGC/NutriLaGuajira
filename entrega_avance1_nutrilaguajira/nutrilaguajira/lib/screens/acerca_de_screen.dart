@@ -76,7 +76,10 @@ class AcercaDeScreen extends StatelessWidget {
             vineta(
               'Evaluación antropométrica: peso, talla, MUAC y edema bilateral.',
             ),
-            vineta('Cálculo automático de Z-score Peso/Talla con tabla DEMO.'),
+            vineta(
+              'Cálculo automático de Z-score Peso/Talla, Talla/Edad y '
+              'Peso/Edad con tablas OMS (LMS).',
+            ),
             vineta('Semáforo nutricional: verde, amarillo y rojo.'),
             vineta('Persistencia local en SQLite (funciona sin internet).'),
             vineta(
@@ -126,8 +129,9 @@ class AcercaDeScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     'Prototipo académico. No sustituye diagnóstico médico. '
-                    'Tablas de referencia en modo demostración; la validación '
-                    'clínica final usará las tablas OMS completas.',
+                    'Usa las tablas OMS 2006 (LMS); la aplicación normativa de '
+                    'la Resolución 2465 de 2016 debe validarse antes del uso '
+                    'clínico.',
                     style: TextStyle(
                       color: esquema.onErrorContainer,
                       height: 1.4,
@@ -138,11 +142,11 @@ class AcercaDeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             parrafo(
-              'La tabla incluida (assets/who_referencia_demo.csv) es una '
-              'reducción de demostración con tallas de 45 a 110 cm. La versión '
-              'final debe reemplazarla por las tablas OMS completas de '
-              'Peso/Talla y aplicar la Resolución 2465 de 2016 y la '
-              'Resolución 115 de 2026 (Colombia).',
+              'Las tablas incluidas son los estándares OMS 2006 en formato LMS '
+              '(Peso/Talla, Talla/Edad y Peso/Edad), base técnica de la '
+              'Resolución 2465 de 2016. Los puntos de corte y su aplicación '
+              'normativa deben validarse contra el anexo oficial antes de uso '
+              'clínico.',
             ),
             titulo('Privacidad'),
             parrafo(

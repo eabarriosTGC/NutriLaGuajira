@@ -37,10 +37,10 @@ void main() {
   setUp(() async {
     temporal = await Directory.systemTemp.createTemp('alerta_test_');
     final referencias = ReferenciasLoader.desdeCsv(
-      File('assets/who_referencia_demo.csv').readAsStringSync(),
+      File('assets/who_referencia_pt.csv').readAsStringSync(),
     );
     final referenciasEdad = ReferenciasEdadLoader.desdeCsv(
-      File('assets/who_edad_demo.csv').readAsStringSync(),
+      File('assets/who_referencia_edad.csv').readAsStringSync(),
     );
     DbNutriLaGuajira.instance.configurarParaPruebas(
       ruta: '${temporal.path}/nutrilaguajira.db',

@@ -1,16 +1,57 @@
 import 'package:flutter/material.dart';
 
+import '../app_services.dart';
 import '../data/models/evaluacion.dart';
+import '../data/repositorio.dart';
 import '../services/fechas.dart';
 import '../services/nutricion_service.dart';
 import '../theme/semaforo.dart';
 import '../widgets/componentes.dart';
+import 'nino_detalle_screen.dart';
+import '../services/formato_z.dart';
 
 /// Detalle de una evaluación guardada (abierta desde el historial).
 class DetalleEvaluacionScreen extends StatelessWidget {
-  const DetalleEvaluacionScreen({super.key, required this.evaluacion});
+  const DetalleEvaluacionScreen({
+    super.key,
+    required this.evaluacion,
+    this.repo,
+  });
 
   final Evaluacion evaluacion;
+
+  /// Inyectable para pruebas; por defecto usa el repositorio de la app.
+  final Repositorio? repo;
+
+  /// Abre la ficha del niño dueño de esta evaluación.
+  ///
+  /// La fuente de verdad es SQLite: si el infante no está en el dispositivo se
+  /// avisa con un `SnackBar` y no se navega.
+  Future<void> _abrirFicha(BuildContext context) async {
+    final repositorio = repo ?? (AppServices.listo ? AppServices.repo : null);
+    if (repositorio == null) {
+      _avisar(context, 'La base local todavía no está disponible.');
+      return;
+    }
+
+    final nino = await repositorio.ninoPorId(evaluacion.ninoId);
+    if (!context.mounted) return;
+    if (nino == null) {
+      _avisar(context, 'No se encontró la ficha del niño en este dispositivo.');
+      return;
+    }
+
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NinoDetalleScreen(nino: nino, repo: repositorio),
+      ),
+    );
+  }
+
+  void _avisar(BuildContext context, String mensaje) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(mensaje)));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +97,7 @@ class DetalleEvaluacionScreen extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Z Peso/Talla ${evaluacion.zPesoTalla.toStringAsFixed(2)}',
+                          'Z Peso/Talla ${formatearZ(evaluacion.zPesoTalla)}',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: Semaforo.textoDesdeClave(evaluacion.color),
@@ -92,12 +133,12 @@ class DetalleEvaluacionScreen extends StatelessWidget {
                     ),
                     FilaDato(
                       etiqueta: 'Z Talla/Edad',
-                      valor: evaluacion.zTallaEdad?.toStringAsFixed(2) ?? 'N/D',
+                      valor: formatearZOpcional(evaluacion.zTallaEdad),
                       icono: Icons.height,
                     ),
                     FilaDato(
                       etiqueta: 'Z Peso/Edad',
-                      valor: evaluacion.zPesoEdad?.toStringAsFixed(2) ?? 'N/D',
+                      valor: formatearZOpcional(evaluacion.zPesoEdad),
                       icono: Icons.monitor_weight_outlined,
                     ),
                     FilaDato(
@@ -210,6 +251,12 @@ class DetalleEvaluacionScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () => _abrirFicha(context),
+              icon: const Icon(Icons.assignment_ind),
+              label: const Text('Ficha del niño'),
+            ),
+            const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: () => Navigator.of(context).maybePop(),
               icon: const Icon(Icons.arrow_back),
