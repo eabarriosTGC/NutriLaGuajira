@@ -120,6 +120,24 @@ Consecuencia: **S1.4 queda satisfecho con curvas reales** y T4 pasa de "dibujar 
 
 Fuera de alcance, decidido por el humano y **no autorado a esta sesión**: lo que opencode propuso como siguiente paso (clasificar exceso de peso >+1/>+2/>+3, subcategoría moderada/severa, bandera T/E, nombres oficiales en reportes/PDF). No entra en T1..T7.
 
+L8: CIERRE. Los 7 slices están commiteados en `feat/ui-offline-8-modulos`:
+- T1 S6+S7 → `eb31eb1`
+- T2 S2 → `4331715`
+- T4 S1 → `8d1bdcc`
+- T5 S4 → `8050566`
+- T6 S3+S8 → `f6ef4ba`
+- T3 S5 → `a2c524f`
+- T7 SE.3+SE.4 → último commit de docs
+- Base consolidada (opencode + fundación) → `4f6e1db`
+
+Límite de slice: `4f6e1db` tiene ~4576 líneas porque consolida dos flujos ya existentes que no se podían separar sin cirugía. Del resto, cada commit es una unidad de conducta revisable por separado; el total acumulado supera el umbral de ~400 líneas por slice, así que **la forma de entrega al publicar queda a decisión del humano** (PR único, PRs encadenados, o revisión por commit).
+
+Verificación final: `flutter analyze` = 0 issues; `flutter test` = 223/223, con corridas repetidas para descartar flakiness. Congelados intactos: `nutricion_service.dart`, `semaforo.dart`, `componentes.dart`, `test/resolucion_2465_test.dart`.
+
+Defecto propio encontrado y corregido durante T7: S8.4 no se cumplía de punta a punta. `PreferenciasApp.registrarSincronizacion` existía pero **nadie la llamaba desde `lib/`**, así que "Última sincronización" se perdía al cerrar la app. Se cableó en `HomeScreen._alCambiarSync` (volcado best-effort al notifier) con dos tests en `test/home_screen_test.dart`. Limitación residual declarada: si la sincronización ocurre con el dashboard desmontado, el volcado no se ejecuta; moverlo al `SyncManager` lo cerraría y no está hecho.
+
+Hallazgo ajeno, NO corregido y fuera de alcance: `tool/generar_referencias_who.py` define `escribir_curvas()` (línea 176) pero `main()` nunca la llama, así que regenerar los CSV no regenera la constante Dart `curvasReferenciaOms`. Queda documentado en `README_UI.md` §3.2 como limitación. Si se toca, es trabajo sobre el generador, no sobre la UI.
+
 L2: Exploración (handoff del explorador, path:line). Hallazgos que gobiernan las Tasks:
 - No existe pantalla de detalle del niño. `Repositorio.ninoPorId` y `historial(ninoId:)` no tienen consumidores. Hay que crear `NinoDetalleScreen`.
 - `EstadoSync.ultimaSincronizacion` es solo memoria (`sync_manager.dart:141-143`); no persiste. El último tamizaje no existe como atributo: requiere SQL nuevo.
