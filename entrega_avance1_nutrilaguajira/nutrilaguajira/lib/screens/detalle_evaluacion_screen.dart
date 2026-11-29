@@ -7,6 +7,7 @@ import '../services/fechas.dart';
 import '../services/nutricion_service.dart';
 import '../theme/semaforo.dart';
 import '../widgets/componentes.dart';
+import '../widgets/semaforo_pictograma.dart';
 import 'nino_detalle_screen.dart';
 import '../services/formato_z.dart';
 
@@ -77,10 +78,11 @@ class DetalleEvaluacionScreen extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Icon(
-                    Semaforo.iconoDesdeClave(evaluacion.color),
-                    size: 40,
-                    color: Semaforo.textoDesdeClave(evaluacion.color),
+                  // S7.1-S7.2: pictograma grande + frase clara en el detalle.
+                  SemaforoNutricional(
+                    compacto: true,
+                    claveColor: evaluacion.color,
+                    etiqueta: evaluacion.clasificacion,
                   ),
                   const SizedBox(width: 14),
                   Expanded(
