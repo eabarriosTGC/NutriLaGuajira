@@ -15,6 +15,7 @@ import 'package:nutrilaguajira/services/conectividad_service.dart';
 import 'package:nutrilaguajira/services/firebase_auth_service.dart';
 import 'package:nutrilaguajira/services/firestore_almacen.dart';
 import 'package:nutrilaguajira/services/firestore_strategy.dart';
+import 'package:nutrilaguajira/services/recuperacion_historial_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -467,6 +468,171 @@ void main() {
       await DbNutriLaGuajira.instance.cerrar();
       final archivo = File(rutaDb);
       if (archivo.existsSync()) await archivo.delete();
+    },
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  testWidgets(
+    'Recuperación real entre dos instalaciones SQLite y segunda descarga',
+    (tester) async {
+      await prepararFirebase();
+      await auth.cerrarSesion();
+
+      final sufijo = DateTime.now().microsecondsSinceEpoch;
+      final email = 'recuperar.$sufijo@test.local';
+      await crearCuenta(email);
+      final directorio = await getDatabasesPath();
+      final rutaA = p.join(directorio, 'instalacion_a_$sufijo.db');
+      final rutaB = p.join(directorio, 'instalacion_b_$sufijo.db');
+
+      // Instalación A: Ana crea y sube una ficha con dos visitas.
+      DbNutriLaGuajira.instance.configurarParaPruebas(
+        ruta: rutaA,
+        omitirSemilla: true,
+      );
+      repo = Repositorio();
+      await repo.contarNinos();
+      anaUid = await entrar(email);
+      final idNino = await repo.insertarNino(
+        Nino(
+          nombres: 'Ana',
+          apellidos: 'Instalación A',
+          documento: 'REC-A-$sufijo',
+          fechaNacimiento: DateTime(2024, 9, 15),
+          sexo: 'F',
+          tutor: 'Tutora A',
+          comunidad: 'Ranchería A',
+        ),
+      );
+      ninoAna = (await repo.ninoPorId(idNino))!;
+      final eval1 = await crearEvaluacion(
+        ninoAna,
+        clasificacion: 'AMARILLO',
+        color: 'amarillo',
+        edema: false,
+        fecha: DateTime(2026, 11, 28, 9),
+      );
+      evalRojoAna = await crearEvaluacion(
+        ninoAna,
+        clasificacion: 'ROJO',
+        color: 'rojo',
+        edema: true,
+        fecha: DateTime(2026, 11, 28, 10),
+      );
+      final subidaA = await FirestoreStrategy(
+        repo: repo,
+        almacen: FirestoreAlmacen(auth: auth),
+        conectividad: _RedFalsa(),
+        ahora: () => DateTime(2026, 11, 30, 9),
+      ).sincronizar(forzar: true, autorUid: anaUid);
+      expect(subidaA.exito, isTrue);
+      final confirmadaA = await repo.ultimaSubidaConfirmada(anaUid);
+      expect(confirmadaA, isNotNull);
+
+      // Instalación B: SQLite independiente. Ocupa el id 1 con otra ficha.
+      DbNutriLaGuajira.instance.configurarParaPruebas(
+        ruta: rutaB,
+        omitirSemilla: true,
+      );
+      repo = Repositorio(autorActual: anaUid);
+      await repo.contarNinos();
+      final idOcupado = await repo.insertarNino(
+        Nino(
+          nombres: 'Ocupa',
+          apellidos: 'Id Uno',
+          documento: 'REC-B-OCUPA-$sufijo',
+          fechaNacimiento: DateTime(2025, 1, 1),
+          sexo: 'M',
+          tutor: 'Tutor B',
+          comunidad: 'Ranchería B',
+        ),
+      );
+      expect(idOcupado, 1);
+      await repo.marcarSincronizados(autorUid: anaUid, ninos: [idOcupado]);
+
+      final servicioB = RecuperacionHistorialService(
+        repo: repo,
+        lector: FirestoreLectorHistorial(auth: auth),
+        tamanoPagina: 1,
+      );
+      final recuperacionB = await servicioB.recuperar(autorUid: anaUid);
+
+      expect(recuperacionB.exito, isTrue);
+      expect(recuperacionB.desdeServidor, isTrue);
+      expect(recuperacionB.ninosInsertados, 1);
+      expect(recuperacionB.evaluacionesInsertadas, 2);
+      final ninosB = await repo.listarNinos();
+      expect(ninosB, hasLength(2)); // ficha ocupada + ficha recuperada
+      final recuperado = await repo.ninoPorUuid(ninoAna.uuid!);
+      expect(recuperado, isNotNull);
+      expect(recuperado!.id, isNot(1));
+      final historialB = await repo.historial();
+      expect(historialB, hasLength(2));
+      expect(
+        historialB.every((evaluacion) => evaluacion.ninoId == recuperado.id),
+        isTrue,
+      );
+      expect(historialB.map((evaluacion) => evaluacion.uuid).toSet(), <String>{
+        eval1.uuid!,
+        evalRojoAna.uuid!,
+      });
+      expect(await repo.contarPendientes(autorUid: anaUid), 0);
+      expect(await repo.ultimaSubidaConfirmada(anaUid), isNull);
+      final dbB = await DbNutriLaGuajira.instance.bd;
+      expect(await dbB.query(DbNutriLaGuajira.tablaAlertas), isEmpty);
+
+      // En B (sin llamar a Firestore) se consulta el historial y se registra
+      // una tercera visita.
+      final tercera = await crearEvaluacion(
+        recuperado,
+        clasificacion: 'AMARILLO',
+        color: 'amarillo',
+        edema: false,
+        fecha: DateTime(2026, 11, 29, 11),
+      );
+      expect(await repo.historial(ninoId: recuperado.id!), hasLength(3));
+      final subidaB = await FirestoreStrategy(
+        repo: repo,
+        almacen: FirestoreAlmacen(auth: auth),
+        conectividad: _RedFalsa(),
+        ahora: () => DateTime(2026, 11, 30, 10),
+      ).sincronizar(forzar: true, autorUid: anaUid);
+      expect(subidaB.exito, isTrue);
+      expect(subidaB.evaluaciones, 1);
+
+      // A recupera de nuevo: ve las tres visitas una sola vez y conserva su
+      // fecha de última subida confirmada.
+      DbNutriLaGuajira.instance.configurarParaPruebas(
+        ruta: rutaA,
+        omitirSemilla: true,
+      );
+      repo = Repositorio(autorActual: anaUid);
+      await repo.contarNinos();
+      final servicioA = RecuperacionHistorialService(
+        repo: repo,
+        lector: FirestoreLectorHistorial(auth: auth),
+        tamanoPagina: 1,
+      );
+      final recuperacionA = await servicioA.recuperar(autorUid: anaUid);
+
+      expect(recuperacionA.exito, isTrue);
+      expect(recuperacionA.evaluacionesInsertadas, 1);
+      final historialA = await repo.historial();
+      expect(historialA, hasLength(3));
+      expect(historialA.map((evaluacion) => evaluacion.uuid).toSet(), <String>{
+        eval1.uuid!,
+        evalRojoAna.uuid!,
+        tercera.uuid!,
+      });
+      expect(await repo.contarPendientes(autorUid: anaUid), 0);
+      expect(await repo.ultimaSubidaConfirmada(anaUid), confirmadaA);
+
+      await auth.cerrarSesion();
+      await DbNutriLaGuajira.instance.cerrar();
+      for (final ruta in <String>[rutaA, rutaB]) {
+        final archivo = File(ruta);
+        if (archivo.existsSync()) await archivo.delete();
+      }
     },
     timeout: const Timeout(Duration(minutes: 10)),
   );

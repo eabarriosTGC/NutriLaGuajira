@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nutrilaguajira/app_services.dart';
+import 'package:nutrilaguajira/data/models/nino.dart';
 import 'package:nutrilaguajira/screens/configuracion_screen.dart';
+import 'package:nutrilaguajira/services/firebase_auth_service.dart';
 import 'package:nutrilaguajira/services/preferencias_app.dart';
 import 'package:nutrilaguajira/theme/tema.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +11,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// S6.3-S6.4: el interruptor de alto contraste de la pantalla de configuración
 /// lee y escribe la preferencia persistida.
 void main() {
+  setUp(Sesion.cerrar);
+  tearDown(Sesion.cerrar);
+
   Future<PreferenciasApp> montar(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1000, 2200);
     tester.view.devicePixelRatio = 1.0;
@@ -92,5 +98,41 @@ void main() {
     expect(find.text('Crecimiento adecuado'), findsOneWidget);
     expect(find.text('En riesgo, vigilar de cerca'), findsOneWidget);
     expect(find.text('Requiere atención urgente'), findsOneWidget);
+  });
+
+  testWidgets('con cuenta Firebase ofrece recuperar el historial', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    Sesion.aplicar(
+      const ResultadoAutenticacion(
+        exito: true,
+        enLinea: true,
+        uid: 'uid-ana',
+        usuario: Usuario(usuario: 'ana@test.local', clave: '', nombre: 'Ana'),
+      ),
+    );
+
+    await montar(tester);
+
+    expect(find.byKey(const Key('abrir-recuperar-historial')), findsOneWidget);
+    expect(find.text('Recuperar mi historial'), findsOneWidget);
+  });
+
+  testWidgets('la cuenta demo no muestra la recuperación remota', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    Sesion.aplicar(
+      const ResultadoAutenticacion(
+        exito: true,
+        uid: 'local:promotor',
+        usuario: Usuario(usuario: 'promotor', clave: 'demo123', nombre: 'Demo'),
+      ),
+    );
+
+    await montar(tester);
+
+    expect(find.byKey(const Key('abrir-recuperar-historial')), findsNothing);
   });
 }

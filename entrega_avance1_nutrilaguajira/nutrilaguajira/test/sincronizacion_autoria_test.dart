@@ -578,6 +578,9 @@ void main() {
       // La migración creó las columnas y la tabla de estado por cuenta.
       final columnasNinos = await db.rawQuery('PRAGMA table_info(ninos)');
       expect(columnasNinos.map((fila) => fila['name']), contains('autor_uid'));
+      expect(columnasNinos.map((fila) => fila['name']), contains('origen'));
+      final columnasEval = await db.rawQuery('PRAGMA table_info(evaluaciones)');
+      expect(columnasEval.map((fila) => fila['name']), contains('origen'));
       final estado = await db.query(DbNutriLaGuajira.tablaEstadoSync);
       expect(estado, isEmpty);
 
