@@ -31,7 +31,7 @@ Future<void> _montar(
                     enLinea: estado.enLinea,
                     sincronizando: estado.sincronizando,
                     pendientes: estado.pendientes,
-                    pendientesSinAutor: estado.pendientesSinAutor,
+                    fichasHeredadas: estado.fichasHeredadas,
                     ultimaSubidaConfirmada: ultimaSubidaConfirmada,
                     mensaje: estado.mensaje,
                   ),
@@ -136,6 +136,24 @@ void main() {
     expect(find.text('22/11/2026 15:05'), findsOneWidget);
     expect(find.text('Nunca se subió desde esta cuenta'), findsNothing);
     expect(find.text('Sin tamizajes registrados'), findsNothing);
+  });
+
+  testWidgets('sin pendientes pero con fichas heredadas muestra solo conteo', (
+    tester,
+  ) async {
+    await _montar(
+      tester,
+      estado: const EstadoSync(enLinea: true, fichasHeredadas: 3),
+      onSincronizar: () {},
+    );
+
+    expect(find.text('Sin pendientes de tu cuenta'), findsOneWidget);
+    expect(
+      find.text('Fichas heredadas pendientes de revisión'),
+      findsOneWidget,
+    );
+    expect(find.text('3 fichas (solo conteo)'), findsOneWidget);
+    expect(find.text('Todo sincronizado'), findsNothing);
   });
 
   testWidgets('el botón queda deshabilitado mientras sincroniza', (

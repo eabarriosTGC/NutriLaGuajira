@@ -14,10 +14,11 @@ import '../services/uuid_local.dart';
 /// Consultas de la app sobre SQLite. Toda la persistencia pasa por aqui.
 ///
 /// [establecerAutor] fija la identidad de la sesión activa (UID de Firebase o
-/// `local:<usuario>`). Las lecturas de la interfaz se filtran por esa identidad
-/// para que un teléfono compartido no muestre los registros de otra cuenta.
-/// Los registros anteriores al esquema v8 (`autor_uid IS NULL`) se conservan y
-/// se siguen mostrando, pero **nunca** entran en la subida automática.
+/// `local:<usuario>`). Las lecturas de la interfaz se filtran de forma estricta
+/// por esa identidad: un teléfono compartido no muestra los registros de otra
+/// cuenta ni los heredados sin autor (`autor_uid IS NULL`).
+/// Los registros heredados se conservan en SQLite y solo se informan como
+/// conteo agregado; nunca se atribuyen ni se eliminan.
 class Repositorio {
   Repositorio({DbNutriLaGuajira? db, String? autorActual})
     : _db = db ?? DbNutriLaGuajira.instance,
@@ -38,10 +39,11 @@ class Repositorio {
 
   String? get _autorVisible => _autorActual;
 
-  /// Filtro de visibilidad de la interfaz: la cuenta activa **y** los datos
-  /// antiguos sin autor. La subida usa filtros estrictos distintos.
+  /// Filtro estricto de visibilidad. Sin identidad activa no se filtra (solo
+  /// ocurre en pruebas o tareas administrativas locales); con identidad, los
+  /// registros heredados quedan fuera de toda consulta nominal.
   String _filtroVisible(String columna) =>
-      _autorVisible == null ? '' : '($columna = ? OR $columna IS NULL)';
+      _autorVisible == null ? '' : '$columna = ?';
 
   List<Object?> get _argsVisible =>
       _autorVisible == null ? const <Object?>[] : <Object?>[_autorVisible!];
@@ -89,6 +91,15 @@ class Repositorio {
 
   Future<int> insertarNino(Nino nino) async {
     final base = await _base;
+    final autor = nino.autorUid ?? _autorActual;
+    if (autor == null) {
+      throw StateError(
+        'No hay una identidad de sesión verificable para guardar la ficha.',
+      );
+    }
+    if (_autorActual != null && autor != _autorActual) {
+      throw StateError('La ficha no pertenece a la cuenta activa.');
+    }
     final datos = <String, Object?>{
       ...nino.toMap(),
       'uuid': nino.uuid ?? generarUuidLocal('nino'),
@@ -96,21 +107,43 @@ class Repositorio {
       'sincronizado': 0,
       'updated_at': DateTime.now().toIso8601String(),
       // La autoría se fija en el momento de la captura y no cambia después.
-      'autor_uid': nino.autorUid ?? _autorActual,
+      'autor_uid': autor,
     }..remove('id');
     return base.insert(DbNutriLaGuajira.tablaNinos, datos);
   }
 
   Future<int> actualizarNino(Nino nino) async {
     final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaNinos,
+      columns: ['autor_uid'],
+      where: 'id = ?',
+      whereArgs: [nino.id],
+      limit: 1,
+    );
+    if (filas.isEmpty) {
+      throw StateError('La ficha que se intenta editar no existe.');
+    }
+    final autorExistente = filas.first['autor_uid'] as String?;
+    if (autorExistente == null) {
+      throw StateError(
+        'Ficha heredada sin autor verificable: no se puede editar como una '
+        'captura de la cuenta activa.',
+      );
+    }
+    if (_autorActual != null && autorExistente != _autorActual) {
+      throw StateError('La ficha no pertenece a la cuenta activa.');
+    }
+    if (nino.autorUid != null && nino.autorUid != autorExistente) {
+      throw StateError('No se puede cambiar la autoría de una ficha.');
+    }
     final datos = <String, Object?>{
       ...nino.toMap(),
       'sincronizado': 0,
       'updated_at': DateTime.now().toIso8601String(),
+      // La edición conserva la autoría original.
+      'autor_uid': autorExistente,
     }..remove('id');
-    // Una edición no puede apropiarse de un registro antiguo sin autor ni
-    // cambiar la autoría de un registro existente.
-    if (nino.autorUid == null) datos.remove('autor_uid');
     return base.update(
       DbNutriLaGuajira.tablaNinos,
       datos,
@@ -145,7 +178,7 @@ class Repositorio {
       argumentos.add(ninoId);
     }
     if (_autorVisible != null) {
-      condiciones.add('(e.autor_uid = ? OR e.autor_uid IS NULL)');
+      condiciones.add('e.autor_uid = ?');
       argumentos.add(_autorVisible);
     }
     final filas = await base.rawQuery('''
@@ -162,9 +195,7 @@ class Repositorio {
 
   Future<Evaluacion?> evaluacionPorId(int id) async {
     final base = await _base;
-    final filtro = _autorVisible == null
-        ? ''
-        : 'AND (e.autor_uid = ? OR e.autor_uid IS NULL)';
+    final filtro = _autorVisible == null ? '' : 'AND e.autor_uid = ?';
     final filas = await base.rawQuery(
       '''
       SELECT e.*,
@@ -193,9 +224,24 @@ class Repositorio {
       whereArgs: [evaluacion.ninoId],
       limit: 1,
     );
-    final autorNino = filasNino.isEmpty
-        ? null
-        : filasNino.first['autor_uid'] as String?;
+    if (filasNino.isEmpty) {
+      throw StateError('El infante de la evaluación no existe.');
+    }
+    final autorNino = filasNino.first['autor_uid'] as String?;
+    if (autorNino == null) {
+      throw StateError(
+        'Ficha heredada sin autor verificable: no se puede crear una '
+        'evaluación nueva sobre ella.',
+      );
+    }
+    if (evaluacion.autorUid != null && evaluacion.autorUid != autorNino) {
+      throw StateError(
+        'La evaluación no puede atribuirse a una cuenta distinta de su ficha.',
+      );
+    }
+    if (_autorActual != null && autorNino != _autorActual) {
+      throw StateError('La ficha no pertenece a la cuenta activa.');
+    }
     final datos = <String, Object?>{
       ...evaluacion.toMap(),
       'uuid': evaluacion.uuid ?? generarUuidLocal('eval'),
@@ -283,6 +329,19 @@ class Repositorio {
         (SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaEvaluaciones}
           WHERE sincronizado = 0 AND autor_uid IS NULL) AS total
     ''');
+    return (filas.first['total'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Fichas heredadas que esperan revisión: infantes con `autor_uid = NULL`.
+  ///
+  /// Es el único dato de los registros heredados que ve una cuenta ordinaria.
+  /// No se atribuyen, no se eliminan y no entran en la subida automática.
+  Future<int> contarFichasHeredadas() async {
+    final base = await _base;
+    final filas = await base.rawQuery(
+      'SELECT COUNT(*) AS total FROM ${DbNutriLaGuajira.tablaNinos} '
+      'WHERE autor_uid IS NULL',
+    );
     return (filas.first['total'] as num?)?.toInt() ?? 0;
   }
 
@@ -533,9 +592,34 @@ class Repositorio {
   // ----------------------------------------------------------------- alertas
   Future<int> insertarAlerta(AlertaPendiente alerta) async {
     final base = await _base;
+    final filasEvaluacion = await base.query(
+      DbNutriLaGuajira.tablaEvaluaciones,
+      columns: ['autor_uid'],
+      where: 'id = ?',
+      whereArgs: [alerta.idEvaluacion],
+      limit: 1,
+    );
+    if (filasEvaluacion.isEmpty) {
+      throw StateError('La evaluación de la alerta no existe.');
+    }
+    final autorEvaluacion = filasEvaluacion.first['autor_uid'] as String?;
+    if (autorEvaluacion == null) {
+      throw StateError(
+        'Evaluación heredada sin autor verificable: no se puede crear una '
+        'alerta nueva sobre ella.',
+      );
+    }
+    if (alerta.autorUid != null && alerta.autorUid != autorEvaluacion) {
+      throw StateError(
+        'La alerta no puede atribuirse a una cuenta distinta de su evaluación.',
+      );
+    }
+    if (_autorActual != null && autorEvaluacion != _autorActual) {
+      throw StateError('La evaluación no pertenece a la cuenta activa.');
+    }
     return base.insert(DbNutriLaGuajira.tablaAlertas, <String, Object?>{
       ...alerta.toMap(),
-      'autor_uid': alerta.autorUid ?? _autorVisible,
+      'autor_uid': autorEvaluacion,
     });
   }
 
@@ -551,7 +635,7 @@ class Repositorio {
       argumentos.add(estado.clave);
     }
     if (_autorVisible != null) {
-      condiciones.add('(a.autor_uid = ? OR a.autor_uid IS NULL)');
+      condiciones.add('a.autor_uid = ?');
       argumentos.add(_autorVisible);
     }
     final filas = await base.rawQuery('''

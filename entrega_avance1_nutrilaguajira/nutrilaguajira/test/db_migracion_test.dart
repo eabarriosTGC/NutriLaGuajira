@@ -5,6 +5,7 @@ import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
 import 'package:nutrilaguajira/data/models/alerta_pendiente.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
 import 'package:nutrilaguajira/data/models/curva_referencia.dart';
+import 'package:nutrilaguajira/data/models/nino.dart';
 import 'package:nutrilaguajira/data/models/referencia_edad.dart';
 import 'package:nutrilaguajira/data/models/referencia_who.dart';
 import 'package:nutrilaguajira/data/repositorio.dart';
@@ -137,11 +138,38 @@ void main() {
       // Tabla nueva vacía.
       expect(await repo.listarAlertas(), isEmpty);
 
-      // Insertar alerta post-migración funciona.
+      // Una captura nueva sí es posible con una ficha con autor verificable.
+      repo.establecerAutor('uid-prueba');
+      final idNinoNuevo = await repo.insertarNino(
+        Nino(
+          nombres: 'Infante',
+          apellidos: 'Post-migración',
+          documento: 'POST-MIG-1',
+          fechaNacimiento: DateTime(2024, 9, 15),
+          sexo: 'M',
+          tutor: 'Tutor de Prueba',
+          comunidad: 'Ranchería Bahía Honda',
+        ),
+      );
+      final idEvaluacionNueva = await repo.insertarEvaluacion(
+        Evaluacion(
+          ninoId: idNinoNuevo,
+          fecha: DateTime(2026, 11, 17, 20),
+          edadMeses: 26,
+          pesoKg: 8.8,
+          tallaCm: 85,
+          muacCm: 12,
+          edema: false,
+          zPesoTalla: -2.27,
+          clasificacion: 'ROJO',
+          color: 'rojo',
+          observacion: 'evaluación post-migración',
+        ),
+      );
       final id = await repo.insertarAlerta(
         AlertaPendiente(
-          idInfante: 1,
-          idEvaluacion: 1,
+          idInfante: idNinoNuevo,
+          idEvaluacion: idEvaluacionNueva,
           severidad: 'ROJO',
           fechaCreacion: DateTime(2026, 11, 17, 20),
           mensaje: 'alerta de prueba',
@@ -248,6 +276,17 @@ void main() {
 
       // La tabla por edad existe y se pobló desde el CSV.
       expect(await repo.referenciasEdad(), hasLength(240));
+
+      // Para una captura nueva, la ficha heredada debe revisarse antes y
+      // tener una autoría verificable.
+      final base = await DbNutriLaGuajira.instance.bd;
+      await base.update(
+        DbNutriLaGuajira.tablaNinos,
+        {'autor_uid': 'uid-prueba'},
+        where: 'id = ?',
+        whereArgs: [1],
+      );
+      repo.establecerAutor('uid-prueba');
 
       // Insertar una evaluación nueva con los índices funciona.
       final nuevoId = await repo.insertarEvaluacion(

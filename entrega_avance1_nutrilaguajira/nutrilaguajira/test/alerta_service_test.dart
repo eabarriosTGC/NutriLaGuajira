@@ -48,7 +48,7 @@ void main() {
       referenciasEdad: referenciasEdad,
       omitirSemilla: true,
     );
-    repo = Repositorio();
+    repo = Repositorio(autorActual: 'uid-prueba');
     await repo.contarNinos(); // crea el esquema (v3)
 
     nino = Nino(

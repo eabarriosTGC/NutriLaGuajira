@@ -8,7 +8,7 @@ import 'componentes.dart';
 ///
 /// Contrato fijo para el módulo 8: el dashboard le pasa el estado ya resuelto
 /// (sin consultar Firestore) y la tarjeta dibuja nube/check, pendientes, último
-/// tamizaje y última sincronización exitosa.
+/// tamizaje, última subida confirmada y el conteo de fichas heredadas.
 ///
 /// Decisión sobre el indicador visual (S8.1): `EstadoSync.todoSincronizado`
 /// solo mira `pendientes == 0`. Eso no basta para afirmar "Todo sincronizado",
@@ -54,7 +54,7 @@ class TarjetaEstadoSync extends StatelessWidget {
       icono = Icons.cloud_off;
       color = esquema.tertiary;
       titulo = 'Datos solo en este teléfono';
-    } else if (estado.pendientesSinAutor > 0) {
+    } else if (estado.fichasHeredadas > 0) {
       icono = Icons.cloud_done;
       color = esquema.tertiary;
       titulo = 'Sin pendientes de tu cuenta';
@@ -69,7 +69,7 @@ class TarjetaEstadoSync extends StatelessWidget {
 
     final pendientes = estado.pendientes;
     final ultimaSync = estado.ultimaSubidaConfirmada;
-    final sinAutor = estado.pendientesSinAutor;
+    final sinAutor = estado.fichasHeredadas;
     final mensaje = estado.mensaje;
 
     return Card(
@@ -117,8 +117,10 @@ class TarjetaEstadoSync extends StatelessWidget {
             ),
             if (sinAutor > 0)
               FilaDato(
-                etiqueta: 'Sin autor verificable (no se suben)',
-                valor: sinAutor == 1 ? '1 registro' : '$sinAutor registros',
+                etiqueta: 'Fichas heredadas pendientes de revisión',
+                valor: sinAutor == 1
+                    ? '1 ficha (solo conteo)'
+                    : '$sinAutor fichas (solo conteo)',
                 icono: Icons.help_outline,
               ),
             if (mensaje != null && mensaje.isNotEmpty) ...[

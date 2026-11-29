@@ -17,7 +17,7 @@ class EstadoSync {
     this.enLinea = false,
     this.sincronizando = false,
     this.pendientes = 0,
-    this.pendientesSinAutor = 0,
+    this.fichasHeredadas = 0,
     this.ultimaSubidaConfirmada,
     this.mensaje,
   });
@@ -28,8 +28,14 @@ class EstadoSync {
   /// Infantes + evaluaciones de la cuenta activa con `sincronizado = 0`.
   final int pendientes;
 
-  /// Pendientes anteriores al esquema v8, sin dueño verificable.
-  final int pendientesSinAutor;
+  /// Fichas heredadas (`autor_uid = NULL`) pendientes de revisión.
+  ///
+  /// Es el único dato de los registros heredados que ve la cuenta activa. No
+  /// se suman a [pendientes] ni se envían automáticamente.
+  final int fichasHeredadas;
+
+  /// Alias de compatibilidad con la versión anterior del campo.
+  int get pendientesSinAutor => fichasHeredadas;
 
   /// Última operación de la cuenta con escrituras confirmadas por Firestore.
   ///
@@ -45,14 +51,14 @@ class EstadoSync {
     bool? enLinea,
     bool? sincronizando,
     int? pendientes,
-    int? pendientesSinAutor,
+    int? fichasHeredadas,
     DateTime? ultimaSubidaConfirmada,
     String? mensaje,
   }) => EstadoSync(
     enLinea: enLinea ?? this.enLinea,
     sincronizando: sincronizando ?? this.sincronizando,
     pendientes: pendientes ?? this.pendientes,
-    pendientesSinAutor: pendientesSinAutor ?? this.pendientesSinAutor,
+    fichasHeredadas: fichasHeredadas ?? this.fichasHeredadas,
     ultimaSubidaConfirmada:
         ultimaSubidaConfirmada ?? this.ultimaSubidaConfirmada,
     mensaje: mensaje ?? this.mensaje,
@@ -155,7 +161,7 @@ class SyncManager {
     try {
       final resultados = await Future.wait<Object?>([
         _repo.contarPendientes(autorUid: uid),
-        _repo.contarPendientesSinAutor(),
+        _repo.contarFichasHeredadas(),
         _repo.ultimaSubidaConfirmada(uid),
       ]);
       // La cuenta pudo cambiar mientras se consultaba: no se pisa el estado
@@ -166,7 +172,7 @@ class SyncManager {
         enLinea: actual.enLinea,
         sincronizando: actual.sincronizando,
         pendientes: resultados[0]! as int,
-        pendientesSinAutor: resultados[1]! as int,
+        fichasHeredadas: resultados[1]! as int,
         ultimaSubidaConfirmada: resultados[2] as DateTime?,
         mensaje: actual.mensaje,
       );
@@ -188,7 +194,7 @@ class SyncManager {
       enLinea: actual.enLinea,
       sincronizando: true,
       pendientes: actual.pendientes,
-      pendientesSinAutor: actual.pendientesSinAutor,
+      fichasHeredadas: actual.fichasHeredadas,
       ultimaSubidaConfirmada: actual.ultimaSubidaConfirmada,
       mensaje: actual.mensaje,
     );
@@ -209,7 +215,7 @@ class SyncManager {
               : (resultado.exito ? true : vigente.enLinea),
           sincronizando: false,
           pendientes: vigente.pendientes,
-          pendientesSinAutor: vigente.pendientesSinAutor,
+          fichasHeredadas: vigente.fichasHeredadas,
           // Se relee de SQLite; una ejecución vacía o fallida conserva la
           // fecha anterior porque la estrategia no la reescribió.
           ultimaSubidaConfirmada: vigente.ultimaSubidaConfirmada,
@@ -225,7 +231,7 @@ class SyncManager {
           enLinea: estado.value.enLinea,
           sincronizando: false,
           pendientes: estado.value.pendientes,
-          pendientesSinAutor: estado.value.pendientesSinAutor,
+          fichasHeredadas: estado.value.fichasHeredadas,
           ultimaSubidaConfirmada: estado.value.ultimaSubidaConfirmada,
           mensaje: 'No se pudo sincronizar',
         );

@@ -491,26 +491,91 @@ void main() {
 
       repo = await abrirBase(ruta: rutaV7, autor: 'uid-ana');
 
-      // Fichas, evaluaciones y relaciones intactas.
-      final ninos = await repo.listarNinos();
-      expect(ninos, hasLength(1));
-      final historial = await repo.historial();
-      expect(historial, hasLength(1));
-      expect(historial.single.ninoId, ninos.single.id);
-      expect(historial.single.observacion, 'Registro previo a la autoría');
-      expect(await repo.listarAlertas(), hasLength(1));
+      // Ninguna cuenta ordinaria puede consultar datos nominales heredados.
+      for (final autor in <String>['uid-ana', 'uid-luis', 'local:promotor']) {
+        repo.establecerAutor(autor);
+        expect(await repo.listarNinos(), isEmpty, reason: autor);
+        expect(await repo.ninoPorId(1), isNull, reason: autor);
+        expect(await repo.historial(), isEmpty, reason: autor);
+        expect(await repo.historial(ninoId: 1), isEmpty, reason: autor);
+        expect(await repo.evaluacionPorId(1), isNull, reason: autor);
+        expect(await repo.listarAlertas(), isEmpty, reason: autor);
+        expect(await repo.alertasPorInfante(1), isEmpty, reason: autor);
+        expect(await repo.evaluacionesParaReporte(), isEmpty, reason: autor);
+        expect(await repo.comunidades(), isEmpty, reason: autor);
+        expect(await repo.resumenPorRancheria(), isEmpty, reason: autor);
+        expect(await repo.contarNinos(), 0, reason: autor);
+        expect(await repo.contarCasosRojos(), 0, reason: autor);
+        expect(await repo.ultimaEvaluacionFecha(), isNull, reason: autor);
+        expect(
+          await repo.contarEvaluacionesDesde(DateTime(2020)),
+          0,
+          reason: autor,
+        );
+        expect(await repo.contarPendientes(autorUid: autor), 0, reason: autor);
+        expect(await repo.ninosPendientes(autorUid: autor), isEmpty);
+        expect(await repo.evaluacionesPendientes(autorUid: autor), isEmpty);
+        // Solo el conteo agregado es visible.
+        expect(await repo.contarFichasHeredadas(), 1, reason: autor);
+        expect(await repo.contarPendientesSinAutor(), 2, reason: autor);
+      }
 
-      // Atribución desconocida: visibles, conservados y fuera de la subida.
-      expect(ninos.single.autorUid, isNull);
-      expect(historial.single.autorUid, isNull);
-      expect(await repo.ninosPendientes(autorUid: 'uid-ana'), isEmpty);
-      expect(await repo.evaluacionesPendientes(autorUid: 'uid-ana'), isEmpty);
-      expect(await repo.contarPendientes(autorUid: 'uid-ana'), 0);
-      expect(await repo.contarPendientesSinAutor(), 2);
-      expect(await repo.ultimaSubidaConfirmada('uid-ana'), isNull);
+      // Una ficha heredada no admite capturas nuevas, ni por ID.
+      repo.establecerAutor('uid-ana');
+      await expectLater(
+        repo.insertarEvaluacion(
+          Evaluacion(
+            ninoId: 1,
+            fecha: DateTime(2026, 11, 30),
+            edadMeses: 26,
+            pesoKg: 10,
+            tallaCm: 86,
+            muacCm: 12.5,
+            edema: false,
+            zPesoTalla: -1,
+            clasificacion: 'AMARILLO',
+            color: 'amarillo',
+            observacion: 'No debe guardarse',
+            autorUid: 'uid-ana',
+          ),
+        ),
+        throwsA(isA<StateError>()),
+      );
+      await expectLater(
+        repo.insertarAlerta(
+          AlertaPendiente(
+            idInfante: 1,
+            idEvaluacion: 1,
+            severidad: 'ROJO',
+            fechaCreacion: DateTime(2026, 11, 30),
+            mensaje: 'No debe guardarse',
+            autorUid: 'uid-ana',
+          ),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      // Los datos siguen intactos en SQLite, sin autoría inventada.
+      final db = await DbNutriLaGuajira.instance.bd;
+      final filasNinos = await db.query(DbNutriLaGuajira.tablaNinos);
+      final filasEval = await db.query(DbNutriLaGuajira.tablaEvaluaciones);
+      final filasAlertas = await db.query(DbNutriLaGuajira.tablaAlertas);
+      expect(filasNinos, hasLength(1));
+      expect(filasEval, hasLength(1));
+      expect(filasAlertas, hasLength(1));
+      expect(filasNinos.single['uuid'], 'nino-v7');
+      expect(filasNinos.single['autor_uid'], isNull);
+      expect(filasNinos.single['documento'], 'D-V7-1');
+      expect(filasEval.single['uuid'], 'eval-v7');
+      expect(filasEval.single['autor_uid'], isNull);
+      expect(filasEval.single['nino_id'], filasNinos.single['id']);
+      expect(filasEval.single['peso_kg'], 9.1);
+      expect(filasEval.single['talla_cm'], 85.0);
+      expect(filasEval.single['clasificacion'], 'ROJO');
+      expect(filasAlertas.single['id_evaluacion'], filasEval.single['id']);
+      expect(filasAlertas.single['autor_uid'], isNull);
 
       // La migración creó las columnas y la tabla de estado por cuenta.
-      final db = await DbNutriLaGuajira.instance.bd;
       final columnasNinos = await db.rawQuery('PRAGMA table_info(ninos)');
       expect(columnasNinos.map((fila) => fila['name']), contains('autor_uid'));
       final estado = await db.query(DbNutriLaGuajira.tablaEstadoSync);
