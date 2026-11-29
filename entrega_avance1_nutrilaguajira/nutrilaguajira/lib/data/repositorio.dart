@@ -11,6 +11,26 @@ import 'models/referencia_who.dart';
 import 'models/resumen_zona.dart';
 import '../services/uuid_local.dart';
 
+/// Resultado de importar una página del historial remoto.
+///
+/// [conflictos] contiene registros que ya existían con cambios locales
+/// pendientes y se conservaron. [requierenRevision] contiene documentos que no
+/// se pudieron vincular con certeza (UUID faltante, niño ausente, autoría
+/// distinta o violación de una restricción local).
+class ResultadoImportacionHistorial {
+  int insertados = 0;
+  int actualizados = 0;
+  final List<String> conflictos = <String>[];
+  final List<String> requierenRevision = <String>[];
+
+  void sumar(ResultadoImportacionHistorial otro) {
+    insertados += otro.insertados;
+    actualizados += otro.actualizados;
+    conflictos.addAll(otro.conflictos);
+    requierenRevision.addAll(otro.requierenRevision);
+  }
+}
+
 /// Consultas de la app sobre SQLite. Toda la persistencia pasa por aqui.
 ///
 /// [establecerAutor] fija la identidad de la sesión activa (UID de Firebase o
@@ -108,6 +128,7 @@ class Repositorio {
       'updated_at': DateTime.now().toIso8601String(),
       // La autoría se fija en el momento de la captura y no cambia después.
       'autor_uid': autor,
+      'origen': nino.origen ?? 'nutrilaguajira-movil',
     }..remove('id');
     return base.insert(DbNutriLaGuajira.tablaNinos, datos);
   }
@@ -250,8 +271,230 @@ class Repositorio {
       'sincronizado': 0,
       'updated_at': DateTime.now().toIso8601String(),
       'autor_uid': autorNino,
+      'origen': evaluacion.origen ?? 'nutrilaguajira-movil',
     }..remove('id');
     return base.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
+  }
+
+  // ------------------------------------------------- recuperación de historial
+  /// Busca una ficha por UUID estable, sin filtrar por la sesión activa.
+  ///
+  /// Lo usa la recuperación para distinguir una ficha heredada o de otra
+  /// cuenta antes de intentar escribir. No exponerlo a la interfaz ordinaria.
+  Future<Nino?> ninoPorUuid(String uuid) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaNinos,
+      where: 'uuid = ?',
+      whereArgs: [uuid],
+      limit: 1,
+    );
+    if (filas.isEmpty) return null;
+    return Nino.fromMap(filas.first);
+  }
+
+  /// Busca una evaluación por UUID estable, sin filtrar por la sesión activa.
+  Future<Evaluacion?> evaluacionPorUuid(String uuid) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaEvaluaciones,
+      where: 'uuid = ?',
+      whereArgs: [uuid],
+      limit: 1,
+    );
+    if (filas.isEmpty) return null;
+    return Evaluacion.fromMap(filas.first);
+  }
+
+  /// Importa una página de fichas remotas en una única transacción.
+  ///
+  /// - Identifica por UUID estable (nunca por `idLocal` del origen).
+  /// - Inserta con el id autoincremental de esta instalación y `sincronizado=1`.
+  /// - Conserva una ficha local con cambios pendientes y la reporta.
+  /// - No toca fichas locales ausentes ni las heredadas.
+  Future<ResultadoImportacionHistorial> importarNinosRecuperados({
+    required String autorUid,
+    required List<Nino> ninos,
+  }) async {
+    final base = await _base;
+    final resultado = ResultadoImportacionHistorial();
+    await base.transaction((txn) async {
+      for (final nino in ninos) {
+        final uuid = nino.uuid?.trim();
+        if (uuid == null || uuid.isEmpty) {
+          resultado.requierenRevision.add(
+            'Ficha remota sin UUID estable: ${nino.documento}',
+          );
+          continue;
+        }
+        final filas = await txn.query(
+          DbNutriLaGuajira.tablaNinos,
+          where: 'uuid = ?',
+          whereArgs: [uuid],
+          limit: 1,
+        );
+        final datos = <String, Object?>{
+          ...nino.toMap(),
+          'uuid': uuid,
+          'sincronizado': 1,
+          'autor_uid': autorUid,
+          'origen': nino.origen ?? 'firestore',
+          'updated_at': (nino.updatedAt ?? DateTime.now()).toIso8601String(),
+        }..remove('id');
+
+        if (filas.isEmpty) {
+          try {
+            await txn.insert(DbNutriLaGuajira.tablaNinos, datos);
+            resultado.insertados++;
+          } catch (error) {
+            resultado.requierenRevision.add(
+              'Ficha $uuid no se pudo insertar: $error',
+            );
+          }
+          continue;
+        }
+
+        final existente = filas.first;
+        final autorExistente = existente['autor_uid'] as String?;
+        final sincronizado =
+            ((existente['sincronizado'] as num?)?.toInt() ?? 0) == 1;
+        if (autorExistente != autorUid) {
+          resultado.requierenRevision.add(
+            'Ficha $uuid ya existe con otra autoría o sin autor',
+          );
+          continue;
+        }
+        if (!sincronizado) {
+          resultado.conflictos.add(
+            'Ficha $uuid conserva un cambio local pendiente',
+          );
+          continue;
+        }
+        try {
+          await txn.update(
+            DbNutriLaGuajira.tablaNinos,
+            datos,
+            where: 'id = ?',
+            whereArgs: [existente['id']],
+          );
+          resultado.actualizados++;
+        } catch (error) {
+          resultado.requierenRevision.add(
+            'Ficha $uuid no se pudo actualizar: $error',
+          );
+        }
+      }
+    });
+    return resultado;
+  }
+
+  /// Importa una página de evaluaciones remotas resolviendo la relación por
+  /// `ninoUuid` y el id local de esta instalación.
+  ///
+  /// Una evaluación sin niño local verificable se conserva fuera de SQLite y
+  /// se reporta en [ResultadoImportacionHistorial.requierenRevision].
+  Future<ResultadoImportacionHistorial> importarEvaluacionesRecuperadas({
+    required String autorUid,
+    required List<Evaluacion> evaluaciones,
+  }) async {
+    final base = await _base;
+    final resultado = ResultadoImportacionHistorial();
+    await base.transaction((txn) async {
+      for (final evaluacion in evaluaciones) {
+        final uuid = evaluacion.uuid?.trim();
+        final ninoUuid = evaluacion.ninoUuid?.trim();
+        if (uuid == null || uuid.isEmpty) {
+          resultado.requierenRevision.add('Evaluación remota sin UUID');
+          continue;
+        }
+        if (ninoUuid == null || ninoUuid.isEmpty) {
+          resultado.requierenRevision.add(
+            'Evaluación $uuid sin ninoUuid: no se puede vincular',
+          );
+          continue;
+        }
+        final filasNino = await txn.query(
+          DbNutriLaGuajira.tablaNinos,
+          columns: ['id', 'autor_uid'],
+          where: 'uuid = ?',
+          whereArgs: [ninoUuid],
+          limit: 1,
+        );
+        if (filasNino.isEmpty) {
+          resultado.requierenRevision.add(
+            'Evaluación $uuid: falta la ficha $ninoUuid',
+          );
+          continue;
+        }
+        final nino = filasNino.first;
+        if ((nino['autor_uid'] as String?) != autorUid) {
+          resultado.requierenRevision.add(
+            'Evaluación $uuid: la ficha $ninoUuid no es de esta cuenta',
+          );
+          continue;
+        }
+        final ninoId = nino['id'] as int;
+        final datos = <String, Object?>{
+          ...evaluacion.toMap(),
+          'nino_id': ninoId,
+          'uuid': uuid,
+          'sincronizado': 1,
+          'autor_uid': autorUid,
+          'origen': evaluacion.origen ?? 'firestore',
+          'updated_at': (evaluacion.updatedAt ?? DateTime.now())
+              .toIso8601String(),
+        }..remove('id');
+
+        final filas = await txn.query(
+          DbNutriLaGuajira.tablaEvaluaciones,
+          where: 'uuid = ?',
+          whereArgs: [uuid],
+          limit: 1,
+        );
+        if (filas.isEmpty) {
+          try {
+            await txn.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
+            resultado.insertados++;
+          } catch (error) {
+            resultado.requierenRevision.add(
+              'Evaluación $uuid no se pudo insertar: $error',
+            );
+          }
+          continue;
+        }
+
+        final existente = filas.first;
+        final autorExistente = existente['autor_uid'] as String?;
+        final sincronizado =
+            ((existente['sincronizado'] as num?)?.toInt() ?? 0) == 1;
+        if (autorExistente != autorUid) {
+          resultado.requierenRevision.add(
+            'Evaluación $uuid ya existe con otra autoría o sin autor',
+          );
+          continue;
+        }
+        if (!sincronizado) {
+          resultado.conflictos.add(
+            'Evaluación $uuid conserva un cambio local pendiente',
+          );
+          continue;
+        }
+        try {
+          await txn.update(
+            DbNutriLaGuajira.tablaEvaluaciones,
+            datos,
+            where: 'id = ?',
+            whereArgs: [existente['id']],
+          );
+          resultado.actualizados++;
+        } catch (error) {
+          resultado.requierenRevision.add(
+            'Evaluación $uuid no se pudo actualizar: $error',
+          );
+        }
+      }
+    });
+    return resultado;
   }
 
   // ---------------------------------------------------------- sincronización

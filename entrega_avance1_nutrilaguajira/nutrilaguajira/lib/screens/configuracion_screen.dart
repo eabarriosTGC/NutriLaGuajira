@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app_services.dart';
 import '../services/preferencias_app.dart';
 import '../widgets/semaforo_pictograma.dart';
+import 'recuperar_historial_screen.dart';
 
 /// Configuración de la app (módulo 6, S6.3).
 ///
@@ -57,6 +58,34 @@ class ConfiguracionScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
+            if (Sesion.esFirebase) ...[
+              Card(
+                child: ListTile(
+                  key: const Key('abrir-recuperar-historial'),
+                  leading: Icon(
+                    Icons.cloud_download,
+                    size: 30,
+                    color: esquema.primary,
+                  ),
+                  title: const Text(
+                    'Recuperar mi historial',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Trae a este teléfono las fichas y evaluaciones ya '
+                    'sincronizadas de tu cuenta Firebase. La cuenta demo no '
+                    'se sincroniza.',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const RecuperarHistorialScreen(),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
             Text(
               'Vista previa del semáforo',
               style: Theme.of(context).textTheme.titleLarge,

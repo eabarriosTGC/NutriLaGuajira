@@ -27,6 +27,7 @@ class Evaluacion {
     this.uuid,
     this.updatedAt,
     this.autorUid,
+    this.origen,
   });
 
   final int? id;
@@ -67,6 +68,9 @@ class Evaluacion {
   /// de modo que la relación niño–evaluación conserve una atribución coherente.
   final String? autorUid;
 
+  /// Procedencia registrada en el documento remoto (`origen`).
+  final String? origen;
+
   /// Coordenadas de la ranchería en el momento del tamizaje. Son opcionales:
   /// en zonas sin señal GPS quedan en `null` y el tamizaje es igualmente válido.
   final double? lat;
@@ -101,6 +105,7 @@ class Evaluacion {
     if (uuid != null) 'uuid': uuid,
     if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
     'autor_uid': autorUid,
+    'origen': origen,
   };
 
   /// Copia con el id asignado por SQLite (la insercion devuelve el rowid).
@@ -128,6 +133,7 @@ class Evaluacion {
     uuid: uuid,
     updatedAt: updatedAt,
     autorUid: autorUid,
+    origen: origen,
   );
 
   factory Evaluacion.fromMap(Map<String, Object?> map) => Evaluacion(
@@ -156,5 +162,6 @@ class Evaluacion {
         ? null
         : DateTime.tryParse(map['updated_at'] as String),
     autorUid: map['autor_uid'] as String?,
+    origen: map['origen'] as String?,
   );
 }

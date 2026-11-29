@@ -27,7 +27,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 8;
+  static const int versionEsquema = 9;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -122,6 +122,10 @@ class DbNutriLaGuajira {
   /// existentes quedan con `autor_uid = NULL`: no hay evidencia inequívoca de
   /// quién los capturó, así que se conservan y se excluyen de la subida
   /// automática. No se les asigna la primera cuenta que inicie sesión.
+  ///
+  /// v8 -> v9: agrega `origen` a `ninos` y `evaluaciones` para conservar la
+  /// procedencia de los documentos recuperados desde Firestore. Las filas
+  /// existentes quedan en `NULL`; la app las trata como origen desconocido.
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await db.execute('ALTER TABLE $tablaEvaluaciones ADD COLUMN lat REAL');
@@ -269,6 +273,26 @@ class DbNutriLaGuajira {
         );
       }
       await db.execute(_crearTablaEstadoSync);
+    }
+    if (oldVersion < 9) {
+      final tablas = (await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      )).map((fila) => fila['name'] as String).toSet();
+      Future<bool> tieneColumna(String tabla, String columna) async {
+        final info = await db.rawQuery('PRAGMA table_info($tabla)');
+        return info.any((fila) => fila['name'] == columna);
+      }
+
+      if (tablas.contains(tablaNinos) &&
+          !await tieneColumna(tablaNinos, 'origen')) {
+        await db.execute('ALTER TABLE $tablaNinos ADD COLUMN origen TEXT');
+      }
+      if (tablas.contains(tablaEvaluaciones) &&
+          !await tieneColumna(tablaEvaluaciones, 'origen')) {
+        await db.execute(
+          'ALTER TABLE $tablaEvaluaciones ADD COLUMN origen TEXT',
+        );
+      }
     }
   }
 
@@ -737,7 +761,8 @@ class DbNutriLaGuajira {
         uuid TEXT,
         sincronizado INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT,
-        autor_uid TEXT
+        autor_uid TEXT,
+        origen TEXT
       )
       ''',
       '''
@@ -762,6 +787,7 @@ class DbNutriLaGuajira {
         uuid TEXT,
         updated_at TEXT,
         autor_uid TEXT,
+        origen TEXT,
         FOREIGN KEY (nino_id) REFERENCES $tablaNinos (id) ON DELETE CASCADE
       )
       ''',
@@ -894,6 +920,7 @@ class DbNutriLaGuajira {
           // La semilla pertenece a la cuenta demo local; nunca se sube y no
           // aparece al iniciar sesión con una cuenta institucional.
           'autor_uid': 'local:promotor',
+          'origen': 'semilla-demo',
         }),
       );
     }
@@ -986,6 +1013,7 @@ class DbNutriLaGuajira {
       'uuid': generarUuidLocal('eval'),
       'updated_at': fecha.toIso8601String(),
       'autor_uid': 'local:promotor',
+      'origen': 'semilla-demo',
     });
   }
 }

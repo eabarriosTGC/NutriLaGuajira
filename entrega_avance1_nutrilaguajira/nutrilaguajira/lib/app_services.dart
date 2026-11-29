@@ -9,6 +9,7 @@ import 'services/firestore_strategy.dart';
 import 'services/localizacion_service.dart';
 import 'services/nutricion_service.dart';
 import 'services/preferencias_app.dart';
+import 'services/recuperacion_historial_service.dart';
 import 'services/sms_intent_strategy.dart';
 import 'services/sync_manager.dart';
 
@@ -36,6 +37,9 @@ class AppServices {
 
   /// Sincronización automática (conectividad + contador de pendientes).
   static late final SyncManager sync;
+
+  /// Recuperación explícita del historial propio desde Firestore hacia SQLite.
+  static late final RecuperacionHistorialService recuperacion;
 
   /// Preferencias de UI (módulo 6: alto contraste, última sincronización).
   ///
@@ -66,6 +70,7 @@ class AppServices {
     alertas = AlertaService(repo: repo, estrategia: SmsIntentStrategy());
     firestore = FirestoreStrategy(repo: repo);
     sync = SyncManager(estrategia: firestore, repo: repo);
+    recuperacion = RecuperacionHistorialService(repo: repo);
 
     // El modo de alto contraste se restaura al arrancar (S6.4). Si
     // SharedPreferences no estuviera disponible, el tema queda en el valor

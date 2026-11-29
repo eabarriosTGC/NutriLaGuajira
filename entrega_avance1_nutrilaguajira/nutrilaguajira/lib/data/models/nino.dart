@@ -16,6 +16,7 @@ class Nino {
     this.sincronizado = false,
     this.updatedAt,
     this.autorUid,
+    this.origen,
   });
 
   final int? id;
@@ -47,6 +48,9 @@ class Nino {
   /// registro anterior a la autoría (esquema v8) y no se sube automáticamente.
   final String? autorUid;
 
+  /// Procedencia registrada en el documento remoto (`origen`).
+  final String? origen;
+
   String get nombreCompleto => '$nombres $apellidos'.trim();
 
   String get sexoEtiqueta => sexo == 'F' ? 'Femenino' : 'Masculino';
@@ -67,6 +71,7 @@ class Nino {
     'sincronizado': sincronizado ? 1 : 0,
     if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
     'autor_uid': autorUid,
+    'origen': origen,
   };
 
   factory Nino.fromMap(Map<String, Object?> map) => Nino(
@@ -85,6 +90,7 @@ class Nino {
         ? null
         : DateTime.tryParse(map['updated_at'] as String),
     autorUid: map['autor_uid'] as String?,
+    origen: map['origen'] as String?,
   );
 
   Nino copyWith({
@@ -100,6 +106,7 @@ class Nino {
     bool? sincronizado,
     DateTime? updatedAt,
     String? autorUid,
+    String? origen,
   }) => Nino(
     id: id ?? this.id,
     nombres: nombres ?? this.nombres,
@@ -114,6 +121,7 @@ class Nino {
     sincronizado: sincronizado ?? this.sincronizado,
     updatedAt: updatedAt ?? this.updatedAt,
     autorUid: autorUid ?? this.autorUid,
+    origen: origen ?? this.origen,
   );
 }
 
