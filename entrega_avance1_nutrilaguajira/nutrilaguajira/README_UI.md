@@ -25,7 +25,7 @@ Rutas relativas a la raíz del proyecto Flutter
 | 5. Dashboard de inicio | S5 | `DashboardPromotor` (visual) + `HomeScreen` (ciclo de vida) | `lib/widgets/dashboard_promotor.dart`, `lib/screens/home_screen.dart` | Arrancar el día sabiendo cuántos tamizajes lleva, cuántos casos rojos hay y qué rancherías priorizar. |
 | 6. Alto contraste | S6 | `ConfiguracionScreen` + tema | `lib/screens/configuracion_screen.dart`, `lib/theme/tema.dart`, `lib/services/preferencias_app.dart`, `lib/main.dart` | Leer la pantalla a plena luz del sol y con baja visión. |
 | 7. Semáforo con pictogramas | S7 | `SemaforoNutricional` | `lib/widgets/semaforo_pictograma.dart` | Comunicar el estado sin depender de leer: ✅ / ⚠️ / 🚨 con frase clara en negrita. |
-| 8. Estado de sincronización | S8 | `TarjetaEstadoSync` | `lib/widgets/tarjeta_estado_sync.dart` | Saber si los datos están solo en el teléfono, cuántos faltan por subir y cuándo fue la última sincronización. |
+| 8. Estado de sincronización | S8 | `TarjetaEstadoSync` | `lib/widgets/tarjeta_estado_sync.dart` | Saber si los datos están solo en el teléfono, cuántos faltan por subir y cuál fue la última subida confirmada de la cuenta activa. |
 
 Archivo de apoyo creado en la misma iteración: `lib/screens/nino_detalle_screen.dart`
 (ficha del niño), que es el contenedor de los módulos 1, 2 y 3.
@@ -329,8 +329,10 @@ verificable desde las pruebas: `construirTemaAltoContraste().textTheme`.
   `ValueNotifier<bool> altoContraste`; al arrancar, `AppServices.init()` llama a
   `preferencias.cargarAlmacen()`, que hidrata el notifier desde el disco **sin**
   perder los listeners del tema.
-- Misma clase guarda la última sincronización exitosa en
-  `nutrilaguajira.ultima_sincronizacion` (ISO-8601), que consume el módulo 8.
+- La última subida confirmada **no** vive en `SharedPreferences`: es un dato por
+  cuenta que persiste `FirestoreStrategy` en SQLite
+  (`estado_sincronizacion`) y que `SyncManager` restaura al iniciar sesión o
+  cambiar de cuenta. La clave global antigua se descarta al arrancar.
 
 ### 4.4 Cómo lo aplica `main.dart`
 
@@ -570,17 +572,14 @@ red (SC.4).
 8. **El mapa real depende de la red.** OpenStreetMap requiere internet; sin red
    (o si una tesela falla) se usa el lienzo de respaldo. El círculo de respaldo
    es una posición relativa, no una proyección cartográfica.
-9. **"Última sincronización" ya persiste, pero depende del dashboard.**
-   `EstadoSync.ultimaSincronizacion` se fija en memoria con `DateTime.now()`
-   cuando una sincronización termina bien (`sync_manager.dart`) y se pierde al
-   cerrar la app. Por eso `HomeScreen` la vuelca a `SharedPreferences`
-   (clave `nutrilaguajira.ultima_sincronizacion`, vía
-   `PreferenciasApp.registrarSincronizacion`) en cuanto el notifier de sync
-   reporta un momento nuevo, y la tarjeta usa ese valor persistido como
-   respaldo. Cubierto por `test/home_screen_test.dart` ("persistencia de la
-   última sincronización"). Limitación real que queda: si la sincronización
-   ocurre con el dashboard desmontado, ese volcado no se ejecuta. Moverlo al
-   `SyncManager` cerraría el caso; hoy no está hecho.
+9. **"Última subida confirmada" es por cuenta y ya no depende del dashboard.**
+   `FirestoreStrategy` captura el UID al iniciar la subida y, solo cuando
+   Firestore confirma escrituras reales, persiste el momento en
+   `estado_sincronizacion` (SQLite). `SyncManager` lo relee al iniciar sesión,
+   al cambiar de cuenta y tras cada intento. Una ejecución vacía, omitida o
+   fallida conserva la fecha anterior; una confirmación parcial fecha los lotes
+   realmente confirmados. Cubierto por `test/sincronizacion_autoria_test.dart`
+   (escenarios E y F) y por la tarjeta en `test/home_screen_test.dart`.
 10. **Dependencias del entorno de desarrollo.** `flutter analyze` reporta
     9 paquetes con versiones nuevas incompatibles con las restricciones
     actuales; no afecta la compilación ni las pruebas, pero conviene revisarlo

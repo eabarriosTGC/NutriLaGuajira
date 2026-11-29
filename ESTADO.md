@@ -245,15 +245,44 @@ Materiales de trabajo en
 |---|---|
 | Firebase Auth (correo) + respaldo offline con hash salado | ✅ |
 | Firestore: `promotores/{uid}/ninos`, `.../evaluaciones`, `alertas_criticas` | ✅ |
-| Esquema SQLite **v7** (`uuid`, `sincronizado`, `updated_at`, tablas OMS) + migración | ✅ |
+| Esquema SQLite **v8** (`uuid`, `autor_uid`, `sincronizado`, `updated_at`, tablas OMS) + migración | ✅ |
 | Subida por lotes (400), `set(merge: true)`, timeout 30 s | ✅ |
 | Tarjeta de estado en Home + disparadores (login, guardar, conectividad, resume, manual) | ✅ |
 | Reglas y configuración (`firestore.rules`, `firebase.json`, `google-services.json`) | ✅ |
-| Semilla DEMO marcada `sincronizado = 1` (no se sube) | ✅ |
+| Semilla DEMO marcada `sincronizado = 1` y `autor_uid = local:promotor` (no se sube) | ✅ |
 
 **Limitaciones:** solo subida (no restaura en un teléfono nuevo); la cuenta demo
 no sincroniza; **interoperabilidad FHIR/API sigue bloqueada** (Gates 1–3). La
 sincronización con Firestore **no es interoperabilidad**: es un canal propio.
+
+### 6.6 Autoría en teléfono compartido y última subida confirmada (rama UI offline)
+
+La rama `feat/ui-offline-8-modulos` corrige un defecto de aislamiento: la cola
+de pendientes no filtraba por cuenta, así que al entrar otro promotor en el
+mismo teléfono podía subir a **su** ruta los registros del anterior.
+
+| Aspecto | Decisión |
+|---|---|
+| Identidad de captura | `Sesion.uid` en el momento de guardar: UID de Firebase o `local:<usuario>` para la cuenta demo. Se persiste en `ninos.autor_uid`, `evaluaciones.autor_uid` y `alertas_pendientes.autor_uid`. |
+| Coherencia niño–evaluación–alerta | La evaluación hereda el autor del infante al insertarse; la alerta hereda el de la evaluación. Nunca se toma la cuenta que esté activa en ese instante. |
+| Selección para envío | Estricta por autor (`sincronizado = 0 AND autor_uid = ?`). Una evaluación solo se envía si su infante tiene el mismo autor. |
+| Contador de pendientes | Solo la cuenta activa. Los pendientes sin autor se informan aparte en la tarjeta y **no se envían**. |
+| Cambio de sesión durante una subida | El UID se captura al inicio: las rutas remotas y el marcado usan ese UID. Una confirmación tardía solo marca registros y estado de esa cuenta; no actualiza la tarjeta de la cuenta nueva. |
+| Datos anteriores a v8 | `autor_uid = NULL`. No existe evidencia inequívoca de autoría, así que **se conservan** (fichas, evaluaciones, relaciones y flag `sincronizado`) y quedan **excluidos de la subida automática**. No se adjudican al primer usuario que entre. Se muestran como “Sin autor verificable (no se suben)”. |
+| Visibilidad de la interfaz | Listas, ficha, historial, reportes y alertas se filtran por cuenta activa. Los registros antiguos sin autor se siguen mostrando para no perder datos; es una limitación preexistente documentada, no una atribución. |
+| Última subida confirmada | Tabla `estado_sincronizacion` (`autor_uid` PK). La escribe `FirestoreStrategy` solo cuando Firestore confirma escrituras reales. Una ejecución vacía, omitida o fallida no la modifica. |
+| Confirmación parcial | Se adopta semántica explícita: se marca y se fecha cada lote confirmado; si un lote posterior falla, la fecha corresponde a lo realmente confirmado y el resto queda pendiente. Una alerta ROJA debe confirmarse antes de marcar su evaluación. |
+| Persistencia anterior | La clave global `nutrilaguajira.ultima_sincronizacion` no tenía propietario verificable: se descarta al arrancar y no se muestra para ninguna cuenta. |
+
+**Pruebas de aceptación A–G:** `test/sincronizacion_autoria_test.dart` cubre
+teléfono compartido, carrera de sesión con confirmación pausada, demo, migración
+v7→v8, restauración de la fecha y fallos/reintentos idempotentes. El escenario G
+también se verificó contra el emulador local con
+`tool/verificar_idempotencia_emulador.sh`.
+
+**Verificación de esta rama:** `flutter test` → **232/232**, `flutter analyze`
+→ sin observaciones, `dart format --set-exit-if-changed lib test tool` → limpio.
+
 
 > ⚠️ **Privacidad:** con cuenta institucional se envían datos de menores
 > (nombres, documento, medidas, coordenadas) a **Google Cloud, `us-east1`**. Los
