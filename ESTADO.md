@@ -268,8 +268,10 @@ mismo teléfono podía subir a **su** ruta los registros del anterior.
 | Selección para envío | Estricta por autor (`sincronizado = 0 AND autor_uid = ?`). Una evaluación solo se envía si su infante tiene el mismo autor. |
 | Contador de pendientes | Solo la cuenta activa. Los pendientes sin autor se informan aparte en la tarjeta y **no se envían**. |
 | Cambio de sesión durante una subida | El UID se captura al inicio: las rutas remotas y el marcado usan ese UID. Una confirmación tardía solo marca registros y estado de esa cuenta; no actualiza la tarjeta de la cuenta nueva. |
-| Datos anteriores a v8 | `autor_uid = NULL`. No existe evidencia inequívoca de autoría, así que **se conservan** (fichas, evaluaciones, relaciones y flag `sincronizado`) y quedan **excluidos de la subida automática**. No se adjudican al primer usuario que entre. Se muestran como “Sin autor verificable (no se suben)”. |
-| Visibilidad de la interfaz | Listas, ficha, historial, reportes y alertas se filtran por cuenta activa. Los registros antiguos sin autor se siguen mostrando para no perder datos; es una limitación preexistente documentada, no una atribución. |
+| Datos anteriores a v8 | `autor_uid = NULL`. No existe evidencia inequívoca de autoría, así que **se conservan** (fichas, evaluaciones, relaciones, UUID, mediciones y flag `sincronizado`) y quedan **excluidos de la subida automática**. No se adjudican al primer usuario que entre. |
+| Visibilidad de la interfaz | Estricta por cuenta activa. Los registros heredados **no** aparecen en listas, detalle por ID, historial, mapas, zonas, alertas, CSV ni PDF. La tarjeta solo muestra el conteo agregado de **fichas heredadas pendientes de revisión**. |
+| Capturas sobre fichas heredadas | Bloqueadas en el repositorio, incluso por ID: una evaluación o alerta nueva exige que la ficha/evaluación tenga autor verificable y que coincida con la cuenta activa. |
+| Alertas críticas | Las reglas permiten leerlas solo a su autor (`promotorUid == request.auth.uid`). El acceso futuro de IPS/brigada queda como tarea aparte. |
 | Última subida confirmada | Tabla `estado_sincronizacion` (`autor_uid` PK). La escribe `FirestoreStrategy` solo cuando Firestore confirma escrituras reales. Una ejecución vacía, omitida o fallida no la modifica. |
 | Confirmación parcial | Se adopta semántica explícita: se marca y se fecha cada lote confirmado; si un lote posterior falla, la fecha corresponde a lo realmente confirmado y el resto queda pendiente. Una alerta ROJA debe confirmarse antes de marcar su evaluación. |
 | Persistencia anterior | La clave global `nutrilaguajira.ultima_sincronizacion` no tenía propietario verificable: se descarta al arrancar y no se muestra para ninguna cuenta. |
@@ -277,11 +279,20 @@ mismo teléfono podía subir a **su** ruta los registros del anterior.
 **Pruebas de aceptación A–G:** `test/sincronizacion_autoria_test.dart` cubre
 teléfono compartido, carrera de sesión con confirmación pausada, demo, migración
 v7→v8, restauración de la fecha y fallos/reintentos idempotentes. El escenario G
-también se verificó contra el emulador local con
-`tool/verificar_idempotencia_emulador.sh`.
+también se verificó de dos formas: con el adaptador real y reglas en
+`integration_test/firebase_emulador_test.dart` (caso “G real”) y con escrituras
+sintéticas REST en `tool/verificar_idempotencia_emulador.sh`.
 
-**Verificación de esta rama:** `flutter test` → **232/232**, `flutter analyze`
-→ sin observaciones, `dart format --set-exit-if-changed lib test tool` → limpio.
+La integración real se ejecuta con Auth Emulator + Firestore Emulator y las
+reglas del proyecto mediante `tool/ejecutar_integracion_firebase.sh`. Ahí se
+comprueba el cambio Ana→Luis→Ana, las rutas remotas, los pendientes, las fechas
+confirmadas y que Luis reciba `permission-denied` al leer la ficha o la alerta
+de Ana.
+
+**Verificación de esta rama:** `flutter test` → **233/233**, `flutter analyze`
+→ sin observaciones, `dart format --set-exit-if-changed lib test tool
+integration_test` → limpio, y **2/2** pruebas de integración reales en el
+emulador Android con Firebase Emulator.
 
 
 > ⚠️ **Privacidad:** con cuenta institucional se envían datos de menores

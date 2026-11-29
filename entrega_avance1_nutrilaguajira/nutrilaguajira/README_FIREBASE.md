@@ -147,8 +147,9 @@ Notas:
 - El `uuid` local (no el `id` autoincremental) es el id del documento. Así dos
   dispositivos no colisionan y reintentar es idempotente (`set(merge: true)`).
 - Cada lote usa `WriteBatch` (máximo 400 escrituras por lote en este código).
-- Los ROJOS generan además un documento en `alertas_criticas`, que el panel
-  central podrá escuchar con `snapshots()`.
+- Los ROJOS generan además un documento en `alertas_criticas`. En el modelo
+  actual **solo su autor autenticado puede leerlo**; el acceso de una IPS o
+  brigada requiere una tarea aparte (Custom Claims o colección agregada).
 - Estrategia de conflictos: **última escritura gana** con `sincronizadoEn`
   (hora del servidor) y `actualizadoEnLocal`.
 - No se usa Firebase Storage: no se suben PDF ni imágenes en esta fase.
@@ -187,20 +188,26 @@ Toca el icono de nube/sync en la tarjeta de la pantalla principal. Si estás
 offline, los datos permanecen pendientes y la app no se cierra ni muestra un
 error bloqueante.
 
-### C. Consultas rápidas para el panel central
+### C. Alertas críticas y acceso central
 
-```dart
-// Casos críticos vivos, más recientes primero
-FirebaseFirestore.instance
-    .collection('alertas_criticas')
-    .where('atendida', isEqualTo: false)
-    .orderBy('fecha', descending: true)
-    .snapshots();
-```
+En el modelo actual cada alerta crítica es privada de su autor. Un promotor
+autenticado puede leer su propia alerta; otra cuenta no puede hacerlo, aunque
+conozca el ID del documento. Esto se verifica con Auth/Firestore Emulator en
+`integration_test/firebase_emulador_test.dart`.
 
-Para consultas por promotor (reglas actuales), el panel debe autenticarse con
-una cuenta autorizada. En una siguiente fase conviene una colección agregada o
-un rol de brigada en Custom Claims.
+El panel de IPS/brigada y las notificaciones FCM quedan para una entrega
+posterior. Cuando se aborden, deben usar un rol explícito (Custom Claims) o una
+colección agregada; **no** se debe abrir la lectura de `alertas_criticas` a
+cualquier usuario autenticado.
+
+### D. Migración de autoría
+
+La migración v7→v8 agrega `autor_uid` a niños, evaluaciones y alertas. Los
+registros existentes quedan con `autor_uid = NULL`: se conservan en SQLite, no
+se atribuyen a la primera cuenta que entre y **no se muestran ni exportan** como
+datos nominales. La cuenta activa solo ve el conteo agregado de fichas heredadas
+pendientes de revisión. Una ficha heredada tampoco admite evaluaciones ni
+alertas nuevas hasta que exista una revisión de autoría fuera de esta entrega.
 
 ---
 
@@ -214,7 +221,8 @@ match /promotores/{uid}/{document=**} {
 }
 
 match /alertas_criticas/{alertaId} {
-  allow read: if request.auth != null;
+  allow read: if request.auth != null
+              && resource.data.promotorUid == request.auth.uid;
   allow create: if request.auth != null
                 && request.resource.data.promotorUid == request.auth.uid;
   allow update, delete: if request.auth != null
@@ -225,7 +233,9 @@ match /{document=**} { allow read, write: if false; }
 ```
 
 Con esto, extraer el APK y la configuración no permite leer los datos de otros
-promotores.
+promotores. Las reglas locales se verifican en el emulador; **el despliegue a
+producción queda fuera de esta entrega** y debe hacerse de forma explícita antes
+del piloto.
 
 ---
 
