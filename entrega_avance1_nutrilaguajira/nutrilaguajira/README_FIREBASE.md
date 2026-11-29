@@ -209,6 +209,35 @@ datos nominales. La cuenta activa solo ve el conteo agregado de fichas heredadas
 pendientes de revisión. Una ficha heredada tampoco admite evaluaciones ni
 alertas nuevas hasta que exista una revisión de autoría fuera de esta entrega.
 
+La migración v8→v9 agrega `origen` a niños y evaluaciones para conservar la
+procedencia que trae el documento remoto. Las filas anteriores quedan con
+`origen = NULL`.
+
+### E. Recuperar el historial en una instalación nueva
+
+La acción **Configuración → Recuperar mi historial** solo aparece con una cuenta
+Firebase. Lee únicamente `promotores/{uid}/ninos` y
+`promotores/{uid}/evaluaciones` con `Source.server`, en páginas de 50.
+
+- Identifica por UID + UUID estable; ignora `idLocal`.
+- Importa primero las fichas y resuelve la evaluación por `ninoUuid` contra el
+  id local de esa instalación.
+- Cada página es una transacción SQLite. Un corte deja consistente lo
+  confirmado y el botón **Reintentar** completa lo que falte.
+- Las filas recuperadas quedan `sincronizado = 1`. No crean alertas, no envían
+  SMS, no se encolan y no cambian la última subida confirmada.
+- Si el UUID ya existe con un cambio local pendiente, se conserva el local y se
+  informa el conflicto. Los registros locales que no están en Firestore y las
+  fichas heredadas no se tocan.
+- Una evaluación sin `ninoUuid` o un documento incompleto se informa como
+  “requiere revisión” y no se inserta.
+- La pantalla distingue lectura confirmada por servidor, resultado parcial y
+  caché, y no muestra el resultado de la cuenta anterior si cambió la sesión.
+
+La integración real se ejecuta en `integration_test/firebase_emulador_test.dart`
+con Auth + Firestore Emulator y dos bases SQLite independientes. No se usaron
+dos dispositivos físicos ni Admin SDK.
+
 ---
 
 ## 6. Reglas de seguridad

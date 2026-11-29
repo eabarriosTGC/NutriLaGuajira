@@ -245,15 +245,16 @@ Materiales de trabajo en
 |---|---|
 | Firebase Auth (correo) + respaldo offline con hash salado | ✅ |
 | Firestore: `promotores/{uid}/ninos`, `.../evaluaciones`, `alertas_criticas` | ✅ |
-| Esquema SQLite **v8** (`uuid`, `autor_uid`, `sincronizado`, `updated_at`, tablas OMS) + migración | ✅ |
+| Esquema SQLite **v9** (`uuid`, `autor_uid`, `origen`, `sincronizado`, `updated_at`, tablas OMS) + migración | ✅ |
 | Subida por lotes (400), `set(merge: true)`, timeout 30 s | ✅ |
 | Tarjeta de estado en Home + disparadores (login, guardar, conectividad, resume, manual) | ✅ |
 | Reglas y configuración (`firestore.rules`, `firebase.json`, `google-services.json`) | ✅ |
 | Semilla DEMO marcada `sincronizado = 1` y `autor_uid = local:promotor` (no se sube) | ✅ |
 
-**Limitaciones:** solo subida (no restaura en un teléfono nuevo); la cuenta demo
-no sincroniza; **interoperabilidad FHIR/API sigue bloqueada** (Gates 1–3). La
-sincronización con Firestore **no es interoperabilidad**: es un canal propio.
+**Limitaciones:** la recuperación es explícita (no automática) y no trae
+alertas, asignaciones ni datos de otras cuentas; la cuenta demo no sincroniza;
+**interoperabilidad FHIR/API sigue bloqueada** (Gates 1–3). La sincronización con
+Firestore **no es interoperabilidad**: es un canal propio.
 
 ### 6.6 Autoría en teléfono compartido y última subida confirmada (rama UI offline)
 
@@ -289,10 +290,40 @@ comprueba el cambio Ana→Luis→Ana, las rutas remotas, los pendientes, las fec
 confirmadas y que Luis reciba `permission-denied` al leer la ficha o la alerta
 de Ana.
 
-**Verificación de esta rama:** `flutter test` → **233/233**, `flutter analyze`
+**Verificación de esta rama:** `flutter test` → **244/244**, `flutter analyze`
 → sin observaciones, `dart format --set-exit-if-changed lib test tool
-integration_test` → limpio, y **2/2** pruebas de integración reales en el
+integration_test` → limpio, y **3/3** pruebas de integración reales en el
 emulador Android con Firebase Emulator.
+
+### 6.7 Recuperación del historial propio desde Firestore (esquema v9)
+
+Ana puede iniciar sesión en una instalación nueva y recuperar explícitamente sus
+fichas y evaluaciones ya sincronizadas. La acción **“Recuperar mi historial”**
+vive en **Configuración** y solo aparece con una cuenta Firebase; la cuenta demo
+sigue siendo local.
+
+| Aspecto | Decisión |
+|---|---|
+| Esquema | v8 → v9 agrega `origen` a `ninos` y `evaluaciones` para conservar la procedencia del documento remoto. Las filas previas quedan en `NULL`. |
+| Lectura | `FirestoreLectorHistorial` lee solo `promotores/{uid}/ninos` y `.../evaluaciones`, ordenado por id de documento, con páginas de 50 y `Source.server`. No usa Admin SDK. |
+| Paginación | Primero se importan las fichas y después las evaluaciones, aunque lleguen en páginas distintas. Cada página se escribe en una transacción SQLite independiente. |
+| Identidad | Se usa `uid` + UUID estable del documento. Se ignora `idLocal` del origen. Las claves foráneas se resuelven con `ninoUuid` y el id autoincremental de la instalación receptora. |
+| Valores históricos | Se conservan fecha, edad, peso, talla, MUAC, edema, Z, clasificación, color, observación, coordenadas y `origen` tal como están en Firestore. No se recalcula el motor nutricional. |
+| Estado de sincronización | Las filas recuperadas quedan con `sincronizado = 1`; no entran en la cola de subida. La recuperación no crea alertas, no envía SMS y no toca `estado_sincronizacion`. |
+| Conflicto local | Si el UUID ya existe con `sincronizado = 0`, se conserva el registro local y se informa como conflicto. Si ya existe con otra autoría o `autor_uid = NULL`, se conserva y se marca para revisión. |
+| Registros ausentes en remoto | No se borran. Las fichas heredadas y los registros locales que no aparecen en la respuesta permanecen intactos. |
+| Documento incompleto | Una evaluación sin `ninoUuid` o con campos obligatorios inválidos no se inserta; se informa en “requieren revisión”. |
+| Interrupción | Cada página confirmada queda consistente. Un fallo posterior devuelve resultado parcial y “Reintentar” completa lo que falte sin duplicar. |
+| Servidor/caché | El resultado distingue lectura confirmada por servidor, parcial y página de caché (`desdeServidor = false`). |
+| Cambio de sesión | El servicio captura el UID al inicio y se detiene si cambia. La pantalla no muestra el resultado de Ana si la sesión ya es de Luis. |
+| Segunda recuperación | Actualiza filas sincronizadas con novedades remotas, inserta las nuevas y omite duplicados por UUID. |
+
+**Límites conocidos:** la recuperación no descarga alertas críticas, no resuelve
+asignación entre brigadas, no incluye FCM ni bandeja IPS. No hay una pantalla de
+revisión/asignación de fichas heredadas. La lectura de caché se informa, pero el
+flujo normal exige servidor. La integración simuló dos instalaciones con **dos
+bases SQLite independientes en un solo emulador Android**; no se usaron dos
+dispositivos físicos.
 
 
 > ⚠️ **Privacidad:** con cuenta institucional se envían datos de menores
@@ -321,8 +352,10 @@ emulador Android con Firebase Emulator.
   del SMS no siempre se ve en el compositor; el intent y el `body` son correctos.
 - **Compañero de equipo**: falta agregarlo como colaborador de GitHub si va a
   hacer commits.
-- **Sincronización solo de subida**: no hay descarga ni restauración de SQLite en
-  un dispositivo nuevo (Caso 5 del `CONTEXTO_OPENCODE.md`).
+- **Recuperación explícita**: ya existe restauración de fichas/evaluaciones en
+  una instalación nueva desde Firestore (Configuración → Recuperar mi
+  historial). No descarga alertas, asignaciones, IPS ni datos de otras cuentas;
+  la recuperación automática queda para una entrega posterior.
 - **Firestore con datos identificables**: nombres y documento viajan a la nube;
   antes del piloto se requiere consentimiento extendido y acuerdo de tratamiento
   con Google.
