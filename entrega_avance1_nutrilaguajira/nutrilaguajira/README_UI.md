@@ -84,8 +84,8 @@ ingresar abre el `HomeScreen`.
      proporcional roja/amarilla/verde y pie `N tamizajes · último dd/MM/yyyy`.
      Botón `Ver mapa completo`.
   5. `Sincronización` → tarjeta del módulo 8.
-  6. Menú: `Historial`, `Reportes`, `Alertas SMS`, `Zonas en riesgo`,
-     `Mapa de riesgo`, `Configuración`, `Acerca de`.
+  6. Menú: `Historial`, `Reportes`, `Alertas SMS`, `Bandeja de remisiones`,
+     `Zonas en riesgo`, `Mapa de riesgo`, `Configuración`, `Acerca de`.
 - **Test:** `flutter test test/home_screen_test.dart`
   (cubre S5.2.1–S5.2.5 y la navegación del menú).
 
@@ -397,8 +397,9 @@ agregados).
    `Semaforo.rojo/amarillo/verde`) y pie
    `N tamizajes · último dd/MM/yyyy`. Botón `Ver mapa completo`.
 6. **`Sincronización`** — la tarjeta del módulo 8.
-7. **Menú de módulos** — 7 `BotonMenu` (`Historial`, `Reportes`, `Alertas SMS`,
-   `Zonas en riesgo`, `Mapa de riesgo`, `Configuración`, `Acerca de`).
+7. **Menú de módulos** — 8 `BotonMenu` (`Historial`, `Reportes`, `Alertas SMS`,
+   `Bandeja de remisiones`, `Zonas en riesgo`, `Mapa de riesgo`,
+   `Configuración`, `Acerca de`).
 8. **Nota offline** — tarjeta con ícono `offline_bolt_outlined`: `SQLite es la
    fuente de verdad y funciona sin internet. …`
 

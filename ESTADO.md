@@ -245,7 +245,7 @@ Materiales de trabajo en
 |---|---|
 | Firebase Auth (correo) + respaldo offline con hash salado | ✅ |
 | Firestore: `promotores/{uid}/ninos`, `.../evaluaciones`, `alertas_criticas` | ✅ |
-| Esquema SQLite **v9** (`uuid`, `autor_uid`, `origen`, `sincronizado`, `updated_at`, tablas OMS) + migración | ✅ |
+| Esquema SQLite **v10** (`uuid`, `autor_uid`, `origen`, `sincronizado`, `updated_at`, remisiones, tablas OMS) + migración | ✅ |
 | Subida por lotes (400), `set(merge: true)`, timeout 30 s | ✅ |
 | Tarjeta de estado en Home + disparadores (login, guardar, conectividad, resume, manual) | ✅ |
 | Reglas y configuración (`firestore.rules`, `firebase.json`, `google-services.json`) | ✅ |
@@ -290,9 +290,9 @@ comprueba el cambio Ana→Luis→Ana, las rutas remotas, los pendientes, las fec
 confirmadas y que Luis reciba `permission-denied` al leer la ficha o la alerta
 de Ana.
 
-**Verificación de esta rama:** `flutter test` → **244/244**, `flutter analyze`
+**Verificación de esta rama:** `flutter test` → **251/251**, `flutter analyze`
 → sin observaciones, `dart format --set-exit-if-changed lib test tool
-integration_test` → limpio, y **3/3** pruebas de integración reales en el
+integration_test` → limpio, y **4/4** pruebas de integración reales en el
 emulador Android con Firebase Emulator.
 
 ### 6.7 Recuperación del historial propio desde Firestore (esquema v9)
@@ -324,6 +324,40 @@ lectura confirmada por servidor: una página de caché se rechaza y no reemplaza
 datos locales. No hay una pantalla de revisión/asignación de fichas heredadas.
 La integración simuló dos instalaciones con **dos bases SQLite independientes en
 un solo emulador Android**; no se usaron dos dispositivos físicos.
+
+### 6.8 Remisión mínima de una evaluación (esquema v10)
+
+Ana remite una evaluación propia a Luis; Luis acusa «Recibida» y Ana ve el
+acuse en la ficha. La remisión es un documento independiente: **no cambia la
+autoría** del niño/evaluación ni da acceso a la carpeta de Ana.
+
+| Aspecto | Decisión |
+|---|---|
+| Esquema | v9 → v10 agrega `remisiones` (cola local y caché de acuses) y `receptores_habilitados`. No altera niños, evaluaciones ni alertas. |
+| Identidad | `remision.uuid` estable; `evaluacionUuid` y `ninoUuid` vinculan la visita. Se separan `emisorUid`, `receptorUid` y `confirmadaPor`. |
+| Creación | La remisión se guarda primero en SQLite con `sincronizada = 0`. Si no hay sesión/red, sobrevive al cierre y se reintenta con el mismo UUID. |
+| Colección | `remisiones/{uuid}`. Solo emisor y receptor asignado pueden leerla. Ana crea; Luis confirma una sola vez. |
+| Receptor | `receptores/{uid}` es una habilitación mínima y explícita. Cada cuenta se habilita a sí misma; el resto puede leer nombre para elegir destinatario. No es el directorio institucional. |
+| Campos compartidos | `ninoNombre`, `comunidad`, `fechaEvaluacion`, `edadMeses`, `pesoKg`, `tallaCm`, `muacCm`, `edema`, `clasificacion`, `color`, `observacion`, `lat`, `lng`, `origen`, `emisorNombre` y `receptorNombre`. Propósito: reconocer el caso y la visita en la bandeja. No se comparte documento, tutor, fecha de nacimiento, historial completo ni acceso a `promotores/{uid}/...`. |
+| Acuse | «Recibida» solo acredita recepción. Guarda `confirmadaPor`, `confirmadaPorNombre` y `confirmadaEn`. Atención clínica y cierre quedan para otra entrega. |
+| Idempotencia | Repetir el acuse no cambia la primera fecha. Una subida tardía o repetida de Ana no revierte `RECIBIDA`: el cliente lee el estado remoto y las reglas impiden reescribir una remisión recibida. |
+| Offline | La bandeja y la ficha se actualizan manualmente. Una confirmación sin red queda local (`sincronizada = 0`) y se reintenta después. |
+| Carrera de sesión | La cola usa el `emisorUid` capturado; si cambia la sesión, se detiene el envío y las remisiones restantes conservan su autora. |
+
+**Permisos verificados con clientes reales:**
+
+| Cuenta | Puede leer | Puede modificar |
+|---|---|---|
+| Ana (emisora) | Su ficha/evaluación; sus remisiones emitidas | Crear remisión y refrescar solo una remisión pendiente; no puede revertir un acuse |
+| Luis (receptor) | Únicamente la remisión asignada | Confirmar «Recibida»; no puede leer la carpeta ni el historial de Ana |
+| Tercera cuenta | Nada de `promotores/{ana}` ni de `remisiones` ajenas | Nada |
+| Demo | Solo datos locales | Nada remoto |
+
+**Límites de esta entrega:** actualización manual de bandeja/ficha, sin FCM ni
+notificaciones; sin asignación entre brigadas, directorio institucional,
+seguimiento clínico ni cierre del caso. La integración usó Auth/Firestore
+Emulator y dos bases SQLite en un solo emulador Android; no se usaron dos
+dispositivos físicos. Las reglas se probaron en emulador y **no se desplegaron**.
 
 
 > ⚠️ **Privacidad:** con cuenta institucional se envían datos de menores

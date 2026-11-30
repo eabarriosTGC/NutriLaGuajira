@@ -239,6 +239,67 @@ La integración real se ejecuta en `integration_test/firebase_emulador_test.dart
 con Auth + Firestore Emulator y dos bases SQLite independientes. No se usaron
 dos dispositivos físicos ni Admin SDK.
 
+### F. Remisión mínima de una evaluación
+
+Ana remite una evaluación concreta a Luis y este acusa «Recibida».
+
+```text
+remisiones/{uuid}
+  evaluacionUuid, ninoUuid
+  emisorUid, emisorNombre
+  receptorUid, receptorNombre
+  estado: "PENDIENTE" | "RECIBIDA"
+  creadaEn, actualizadaEn
+  confirmadaEn, confirmadaPor, confirmadaPorNombre
+  ninoNombre, comunidad, fechaEvaluacion, edadMeses
+  pesoKg, tallaCm, muacCm, edema
+  clasificacion, color, observacion, lat, lng, origen
+
+receptores/{uid}
+  nombre, activo, actualizadoEn
+```
+
+La instantánea compartida sirve para reconocer el caso y la visita en la
+bandeja. **No** incluye documento, tutor, fecha de nacimiento, historial
+completo ni acceso a `promotores/{uid}/...`.
+
+- La remisión se guarda primero en SQLite (`sincronizada = 0`). Si no hay red,
+  sobrevive al cierre y se reintenta con el mismo UUID.
+- Solo el emisor crea. Solo el receptor asignado confirma. Los campos de
+  identidad y vínculo no se reescriben.
+- Repetir el acuse no cambia la fecha de la primera confirmación.
+- Una subida tardía de Ana no revierte `RECIBIDA`: las reglas impiden modificar
+  una remisión ya recibida y el cliente relee el estado confirmado.
+- La actualización de bandeja y ficha es manual; no hay FCM ni bandeja IPS.
+
+Reglas añadidas (`firestore.rules`):
+
+```text
+match /receptores/{uid} {
+  allow read: if request.auth != null;
+  allow create, update: if request.auth != null
+                        && request.auth.uid == uid
+                        && request.resource.data.activo == true;
+  allow delete: if false;
+}
+
+match /remisiones/{remisionId} {
+  allow read: if request.auth != null
+              && (resource.data.emisorUid == request.auth.uid
+                  || resource.data.receptorUid == request.auth.uid);
+  allow create: if request.auth != null
+                && request.resource.data.emisorUid == request.auth.uid
+                && request.resource.data.estado == 'PENDIENTE';
+  allow update: if ... // emisor solo pendiente; receptor solo el acuse
+  allow delete: if false;
+}
+```
+
+La integración real verifica lectura individual y por consulta de bandeja,
+tercera cuenta sin acceso, Luis sin acceso a la carpeta de Ana, confirmación
+repetida y subida tardía. Las reglas se probaron en emulador y **no se
+desplegaron**.
+
 ---
 
 ## 6. Reglas de seguridad
