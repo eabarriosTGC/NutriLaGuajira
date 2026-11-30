@@ -150,3 +150,8 @@ estándares OMS 2006 en formato LMS. La aplicación normativa de la Resolución
 2465 de 2016 / Resolución 115 de 2026 debe validarse antes de uso clínico.
 
 Licencia: MIT.
+
+## Integración de remisiones por REST
+
+La API del piloto permite a un receptor institucional consultar sus remisiones
+pendientes y confirmar la recepción. [Contrato HTTP, configuración y prueba con emuladores](api-remisiones/README.md).
