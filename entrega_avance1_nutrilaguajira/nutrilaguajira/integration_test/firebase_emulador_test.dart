@@ -9,6 +9,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
+import 'package:nutrilaguajira/data/models/remision.dart';
 import 'package:nutrilaguajira/data/repositorio.dart';
 import 'package:nutrilaguajira/firebase_options.dart';
 import 'package:nutrilaguajira/services/conectividad_service.dart';
@@ -16,6 +17,7 @@ import 'package:nutrilaguajira/services/firebase_auth_service.dart';
 import 'package:nutrilaguajira/services/firestore_almacen.dart';
 import 'package:nutrilaguajira/services/firestore_strategy.dart';
 import 'package:nutrilaguajira/services/recuperacion_historial_service.dart';
+import 'package:nutrilaguajira/services/remision_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -636,4 +638,250 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 10)),
   );
+
+  testWidgets('Remisión real Ana -> Luis -> Ana, tercera cuenta y reinicio', (
+    tester,
+  ) async {
+    await prepararFirebase();
+    await auth.cerrarSesion();
+
+    final sufijo = DateTime.now().microsecondsSinceEpoch;
+    final anaEmail = 'rem-ana.$sufijo@test.local';
+    final luisEmail = 'rem-luis.$sufijo@test.local';
+    final terceroEmail = 'rem-tercero.$sufijo@test.local';
+    await crearCuenta(anaEmail);
+    await crearCuenta(luisEmail);
+    await crearCuenta(terceroEmail);
+
+    final directorio = await getDatabasesPath();
+    final rutaAna = p.join(directorio, 'rem_ana_$sufijo.db');
+    final rutaLuis = p.join(directorio, 'rem_luis_$sufijo.db');
+
+    // Luis se habilita como receptor desde su propia cuenta.
+    final luisUid = await entrar(luisEmail);
+    final almacenLuis = FirestoreAlmacenRemisiones(auth: auth);
+    await almacenLuis.registrarReceptor(uid: luisUid, nombre: 'Luis Ficticio');
+    await auth.cerrarSesion();
+
+    // Ana crea ficha/evaluación y las sube.
+    DbNutriLaGuajira.instance.configurarParaPruebas(
+      ruta: rutaAna,
+      omitirSemilla: true,
+    );
+    repo = Repositorio();
+    await repo.contarNinos();
+    anaUid = await entrar(anaEmail);
+    final idNino = await repo.insertarNino(
+      Nino(
+        nombres: 'Ana',
+        apellidos: 'Remitente',
+        documento: 'REM-REAL-$sufijo',
+        fechaNacimiento: DateTime(2024, 9, 15),
+        sexo: 'F',
+        tutor: 'Tutora Real',
+        comunidad: 'Ranchería Real',
+      ),
+    );
+    final nino = (await repo.ninoPorId(idNino))!;
+    final evaluacion = await crearEvaluacion(
+      nino,
+      clasificacion: 'ROJO',
+      color: 'rojo',
+      edema: true,
+      fecha: DateTime(2026, 12, 1, 9),
+    );
+    final subida = await FirestoreStrategy(
+      repo: repo,
+      almacen: FirestoreAlmacen(auth: auth),
+      conectividad: _RedFalsa(),
+      ahora: () => DateTime(2026, 12, 1, 9, 30),
+    ).sincronizar(forzar: true, autorUid: anaUid);
+    expect(subida.exito, isTrue);
+
+    final receptores = await RemisionService(
+      repo: repo,
+      almacen: FirestoreAlmacenRemisiones(auth: auth),
+    ).listarReceptores();
+    expect(receptores.any((r) => r.uid == luisUid), isTrue);
+
+    // Ana remite sin sesión: queda pendiente en SQLite.
+    await auth.cerrarSesion();
+    final servicioOffline = RemisionService(
+      repo: repo,
+      almacen: FirestoreAlmacenRemisiones(auth: auth),
+      ahora: () => DateTime(2026, 12, 1, 10),
+    );
+    final creada = await servicioOffline.crearRemision(
+      evaluacion: evaluacion,
+      nino: nino,
+      receptor: ReceptorHabilitado(uid: luisUid, nombre: 'Luis Ficticio'),
+      emisorUid: anaUid,
+      emisorNombre: 'Ana Remitente',
+    );
+    expect(creada.errorRecuperable, isTrue);
+    final remisionUuid = creada.remision!.uuid;
+    expect((await repo.remisionPorUuid(remisionUuid))!.sincronizada, isFalse);
+
+    // Ana vuelve y reintenta con el mismo UUID.
+    await entrar(anaEmail);
+    final servicioAna = RemisionService(
+      repo: repo,
+      almacen: FirestoreAlmacenRemisiones(auth: auth),
+      ahora: () => DateTime(2026, 12, 1, 10, 5),
+    );
+    final envio = await servicioAna.enviarPendientesEmisor(anaUid);
+    expect(envio.exito, isTrue);
+    expect(envio.enviadas, 1);
+    expect((await repo.remisionPorUuid(remisionUuid))!.sincronizada, isTrue);
+
+    // Luis, en otra SQLite, ve solo su remisión y confirma.
+    await auth.cerrarSesion();
+    await entrar(luisEmail);
+    DbNutriLaGuajira.instance.configurarParaPruebas(
+      ruta: rutaLuis,
+      omitirSemilla: true,
+    );
+    repo = Repositorio(autorActual: luisUid);
+    await repo.contarNinos();
+    final servicioLuis = RemisionService(
+      repo: repo,
+      almacen: FirestoreAlmacenRemisiones(auth: auth),
+      ahora: () => DateTime(2026, 12, 1, 11),
+    );
+    final bandeja = await servicioLuis.actualizarBandeja(luisUid);
+    expect(bandeja.exito, isTrue, reason: bandeja.detalle);
+    expect(bandeja.actualizadas, 1, reason: bandeja.detalle);
+    final recibida = (await repo.remisionesRecibidas(luisUid)).single;
+    expect(recibida.uuid, remisionUuid);
+    expect(recibida.evaluacionUuid, evaluacion.uuid);
+    expect(recibida.ninoNombre, 'Ana Remitente');
+    expect(recibida.emisorUid, anaUid);
+    expect(recibida.receptorUid, luisUid);
+    expect(recibida.pesoKg, 8.8);
+
+    final acuse = await servicioLuis.confirmarRecibida(
+      remision: recibida,
+      receptorUid: luisUid,
+      receptorNombre: 'Luis Ficticio',
+    );
+    expect(acuse.confirmadas, 1);
+    final primeraFecha = (await repo.remisionesRecibidas(luisUid))
+        .single
+        .confirmadaEn!;
+
+    // Repetir el acuse no cambia la fecha ni duplica.
+    final repetido = await servicioLuis.confirmarRecibida(
+      remision: (await repo.remisionesRecibidas(luisUid)).single,
+      receptorUid: luisUid,
+      receptorNombre: 'Luis Ficticio',
+    );
+    expect(repetido.remision!.confirmadaEn, primeraFecha);
+    final remotaRepetida = await almacenLuis.confirmarRecibida(
+      uuid: remisionUuid,
+      receptorUid: luisUid,
+      receptorNombre: 'Luis Ficticio',
+      momento: DateTime(2026, 12, 1, 12),
+    );
+    expect(remotaRepetida.confirmadaEn, primeraFecha);
+    expect(await repo.remisionesRecibidas(luisUid), hasLength(1));
+
+    // Luis no puede leer la carpeta de Ana.
+    final firestoreLuis = FirebaseFirestore.instance;
+    await expectLater(
+      firestoreLuis
+          .doc('promotores/$anaUid/evaluaciones/${evaluacion.uuid}')
+          .get(),
+      throwsA(
+        isA<FirebaseException>().having(
+          (error) => error.code,
+          'code',
+          'permission-denied',
+        ),
+      ),
+    );
+
+    // Tercera cuenta: no lee la remisión ni puede confirmarla.
+    await auth.cerrarSesion();
+    final terceroUid = await entrar(terceroEmail);
+    final firestoreTercero = FirebaseFirestore.instance;
+    await expectLater(
+      firestoreTercero.doc('remisiones/$remisionUuid').get(),
+      throwsA(
+        isA<FirebaseException>().having(
+          (error) => error.code,
+          'code',
+          'permission-denied',
+        ),
+      ),
+    );
+    expect(
+      await FirestoreAlmacenRemisiones(auth: auth).leerAsignadas(terceroUid),
+      isEmpty,
+    );
+    await expectLater(
+      firestoreTercero.doc('remisiones/$remisionUuid').update({
+        'estado': 'RECIBIDA',
+        'confirmadaPor': terceroUid,
+      }),
+      throwsA(
+        isA<FirebaseException>().having(
+          (error) => error.code,
+          'code',
+          'permission-denied',
+        ),
+      ),
+    );
+
+    // Ana descarga el acuse, lo conserva al reabrir y una subida tardía no
+    // revierte el estado recibido.
+    await auth.cerrarSesion();
+    await entrar(anaEmail);
+    DbNutriLaGuajira.instance.configurarParaPruebas(
+      ruta: rutaAna,
+      omitirSemilla: true,
+    );
+    repo = Repositorio(autorActual: anaUid);
+    await repo.contarNinos();
+    final servicioAna2 = RemisionService(
+      repo: repo,
+      almacen: FirestoreAlmacenRemisiones(auth: auth),
+      ahora: () => DateTime(2026, 12, 1, 13),
+    );
+    final actualizacion = await servicioAna2.actualizarEmitidas(anaUid);
+    expect(actualizacion.exito, isTrue);
+    final enAna = (await repo.remisionesEmitidas(anaUid)).single;
+    expect(enAna.recibida, isTrue);
+    expect(enAna.confirmadaPor, luisUid);
+    expect(enAna.confirmadaPorNombre, 'Luis Ficticio');
+    expect(enAna.confirmadaEn, primeraFecha);
+
+    await DbNutriLaGuajira.instance.cerrar();
+    DbNutriLaGuajira.instance.configurarParaPruebas(
+      ruta: rutaAna,
+      omitirSemilla: true,
+    );
+    repo = Repositorio(autorActual: anaUid);
+    await repo.contarNinos();
+    expect((await repo.remisionesEmitidas(anaUid)).single.recibida, isTrue);
+
+    final dbAna = await DbNutriLaGuajira.instance.bd;
+    await dbAna.update(
+      DbNutriLaGuajira.tablaRemisiones,
+      {'estado': 'PENDIENTE', 'sincronizada': 0},
+      where: 'uuid = ?',
+      whereArgs: [remisionUuid],
+    );
+    final reintento = await servicioAna2.enviarPendientesEmisor(anaUid);
+    expect(reintento.exito, isTrue);
+    final trasReintento = (await repo.remisionPorUuid(remisionUuid))!;
+    expect(trasReintento.recibida, isTrue);
+    expect(trasReintento.confirmadaEn, primeraFecha);
+
+    await auth.cerrarSesion();
+    await DbNutriLaGuajira.instance.cerrar();
+    for (final ruta in <String>[rutaAna, rutaLuis]) {
+      final archivo = File(ruta);
+      if (archivo.existsSync()) await archivo.delete();
+    }
+  }, timeout: const Timeout(Duration(minutes: 10)));
 }
