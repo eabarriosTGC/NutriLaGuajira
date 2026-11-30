@@ -12,8 +12,8 @@ Documento de traspaso para retomar el trabajo sin reconstruir contexto.
 > fuente de verdad** y la app funciona sin red. Detalle en
 > [`nutrilaguajira/README_FIREBASE.md`](entrega_avance1_nutrilaguajira/nutrilaguajira/README_FIREBASE.md).
 >
-> **Sprint 4 técnico cerrado (post-entrega).** Talla/Edad y Peso/Edad con tabla
-> **DEMO (LMS)**, `historial_screen` corregido y PDF con TTF local. El plan de
+> **Sprint 4 técnico cerrado (post-entrega).** Talla/Edad y Peso/Edad con
+> **tablas OMS oficiales (LMS)**, `historial_screen` corregido y PDF con TTF local. El plan de
 > trabajo está entregado; la fase de implementación en campo se ejecuta en
 > **2027-1**. **APK de distribución publicado:** `v0.4.0-sprint4` (release
 > firmado, split por ABI).
@@ -28,14 +28,14 @@ Documento de traspaso para retomar el trabajo sin reconstruir contexto.
 | Rama | `main` |
 | HEAD | el último commit de `main` (ver `git log -1`); esta tabla no se actualiza en cada commit |
 | Tag / release | `v0.4.0-sprint4` (APK de distribución, release firmado) · `v0.3.0-sprint3` (debug) · `v0.1.0-avance1` (histórico) |
-| Estado | **Sprint 1–4 técnicos completos** + **Firebase Auth + Firestore** (esquema v5, reglas desplegadas) + **APK `v0.4.0-sprint4`** (sin Firebase): `flutter analyze` limpio, **110/110 tests**, formato limpio |
+| Estado | **Sprint 1–4 técnicos completos** + **Firebase Auth + Firestore** (esquema v7, reglas desplegadas) + **tablas OMS oficiales** + **APK `v0.4.0-sprint4`** (sin Firebase): `flutter analyze` limpio, **139/139 tests**, formato limpio |
 | Evidencias | `entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT{2,3,4}.md` + `screenshots/` |
 
 Alcance funcional: login local, registro de infantes/tutores, evaluación
 antropométrica con **Z Peso/Talla**, **Z Talla/Edad** y **Z Peso/Edad**
-(informativos, tabla DEMO), semáforo, **captura opcional de GPS**, historial,
+(informativos, tablas OMS LMS), semáforo, **captura opcional de GPS**, historial,
 **reportes CSV/PDF**, **alertas SMS** y **zonas en riesgo**. Pendiente:
-reemplazar las tablas DEMO por las OMS oficiales (Gate 1), sincronización por API,
+sincronización por API,
 validación en campo y capacitación (2027-1).
 
 ---
@@ -47,7 +47,7 @@ git clone https://github.com/eabarriosTGC/NutriLaGuajira.git
 cd NutriLaGuajira/entrega_avance1_nutrilaguajira/nutrilaguajira
 
 flutter pub get
-flutter test        # debe dar 110/110 antes de tocar nada
+flutter test        # debe dar 139/139 antes de tocar nada
 flutter analyze     # debe estar limpio
 dart format --output=none --set-exit-if-changed lib test tool
 
@@ -92,7 +92,7 @@ lib/
   main.dart                 arranque, tema, locale es, pantalla de carga
   app_services.dart         localizador de dependencias + Sesion en memoria
   data/
-    db_nutrilaguajira.dart  esquema v4, semilla, migraciones, carga de CSVs
+    db_nutrilaguajira.dart  esquema v7, semilla, migraciones, carga de CSVs
     repositorio.dart        consultas (login, infantes, evaluaciones, reportes,
                             alertas, zonas en riesgo)
     models/                 Nino, Usuario, Evaluacion, ReferenciaWho,
@@ -130,9 +130,16 @@ test/                       110 pruebas (motor, validadores, widget, SQLite real
 tool/calcular_demo.dart     recalcula los casos semilla con el motor real
 ```
 
-Assets de referencia: `assets/who_referencia_demo.csv` (P/T **DEMO**),
-`assets/who_edad_demo.csv` (LMS por edad **DEMO**, reemplazable por la OMS sin
-tocar código) y `assets/fonts/` (Roboto Regular/Bold, Apache 2.0, para el PDF).
+Assets de referencia: `assets/who_referencia_pt.csv` (P/T **OMS 2006**, LMS)
+y `assets/who_referencia_edad.csv` (T/E y P/E **OMS 2006**, LMS), más
+`assets/fonts/` (Roboto Regular/Bold, Apache 2.0, para el PDF).
+
+Las tablas se generan con `python3 tool/generar_referencias_who.py` a partir de
+los `.xlsx` oficiales guardados en `tool/fuentes_who/` (10 archivos, con su URL
+de origen en el encabezado de cada CSV). El motor usa la fórmula oficial
+`Z = ((X/M)^L - 1)/(L*S)` y elige la tabla de **longitud** (< 24 meses) o
+**talla** (>= 24 meses), porque la OMS publica ambas y no son iguales a una
+misma talla.
 
 Dependencias principales: `sqflite, path, intl, geolocator, path_provider,
 share_plus, open_filex, pdf, printing, url_launcher`.
@@ -147,7 +154,7 @@ share_plus, open_filex, pdf, printing, url_launcher`.
 2. **Edema bilateral ⇒ ROJO**, sin importar el Z.
 3. **MUAC solo aplica desde los 6 meses**; en menores se ignora y se informa.
 4. Si Z y MUAC discrepan, **gana el criterio más grave**.
-5. La tabla de referencia es **dato, no lógica**: vive en `who_referencia_demo`
+5. La tabla de referencia es **dato, no lógica**: vive en `who_referencia_pt`
    y el motor se construye leyéndola. Reemplazarla no toca el cálculo.
 6. **La semilla se calcula con el motor**, nunca con colores escritos a mano.
 7. Los textos de la interfaz van **en español con tildes**.
@@ -170,7 +177,7 @@ share_plus, open_filex, pdf, printing, url_launcher`.
 `09553c5` (PDF), `3476dfb` (tabla v3 + servicios de alertas), `5e919b1`
 (pantalla de alertas) + commits de cierre (zonas, menú, docs).
 
-**Calidad:** `flutter test` 110/110, `flutter analyze` 0 issues, `dart format`
+**Calidad:** `flutter test` 139/139, `flutter analyze` 0 issues, `dart format`
 limpio.
 
 ---
@@ -184,7 +191,7 @@ limpio.
 
 | # | Feature | Estado |
 |---|---|---|
-| 1 | Talla/Edad y Peso/Edad con tablas **DEMO (LMS)** + migración v4 | ✅ (100 % DEMO / 40 % oficial) |
+| 1 | Talla/Edad y Peso/Edad con **tablas OMS oficiales (LMS)** + migración v4 | ✅ |
 | 2 | `historial_screen` (`setState` con `Future`) | ✅ corregido + 2 tests |
 | 3 | TTF local para el PDF (Roboto; `—`, `«»`, `¿¡`) | ✅ |
 
@@ -192,7 +199,7 @@ limpio.
 
 | # | Tarea | Notas |
 |---|---|---|
-| 1 | Tablas OMS completas (P/T y por edad) | reemplazar los CSV DEMO; es el **Gate 1** del roadmap |
+| 1 | ~~Tablas OMS completas (P/T y por edad)~~ | ✅ **integrado** (Gate 1 técnico): P/T, T/E y P/E oficiales, LMS, esquema v7 |
 | 2 | Editar / borrar evaluaciones | hoy solo inserción y lectura |
 | 3 | ~~APK de distribución~~ ✅ **publicado `v0.4.0-sprint4`** | release firmado + `--split-per-abi` (3 APK) |
 
@@ -238,15 +245,120 @@ Materiales de trabajo en
 |---|---|
 | Firebase Auth (correo) + respaldo offline con hash salado | ✅ |
 | Firestore: `promotores/{uid}/ninos`, `.../evaluaciones`, `alertas_criticas` | ✅ |
-| Esquema SQLite **v5** (`uuid`, `sincronizado`, `updated_at`) + migración | ✅ |
+| Esquema SQLite **v10** (`uuid`, `autor_uid`, `origen`, `sincronizado`, `updated_at`, remisiones, tablas OMS) + migración | ✅ |
 | Subida por lotes (400), `set(merge: true)`, timeout 30 s | ✅ |
 | Tarjeta de estado en Home + disparadores (login, guardar, conectividad, resume, manual) | ✅ |
 | Reglas y configuración (`firestore.rules`, `firebase.json`, `google-services.json`) | ✅ |
-| Semilla DEMO marcada `sincronizado = 1` (no se sube) | ✅ |
+| Semilla DEMO marcada `sincronizado = 1` y `autor_uid = local:promotor` (no se sube) | ✅ |
 
-**Limitaciones:** solo subida (no restaura en un teléfono nuevo); la cuenta demo
-no sincroniza; **interoperabilidad FHIR/API sigue bloqueada** (Gates 1–3). La
-sincronización con Firestore **no es interoperabilidad**: es un canal propio.
+**Limitaciones:** la recuperación es explícita (no automática) y no trae
+alertas, asignaciones ni datos de otras cuentas; la cuenta demo no sincroniza;
+**interoperabilidad FHIR/API sigue bloqueada** (Gates 1–3). La sincronización con
+Firestore **no es interoperabilidad**: es un canal propio.
+
+### 6.6 Autoría en teléfono compartido y última subida confirmada (rama UI offline)
+
+La rama `feat/ui-offline-8-modulos` corrige un defecto de aislamiento: la cola
+de pendientes no filtraba por cuenta, así que al entrar otro promotor en el
+mismo teléfono podía subir a **su** ruta los registros del anterior.
+
+| Aspecto | Decisión |
+|---|---|
+| Identidad de captura | `Sesion.uid` en el momento de guardar: UID de Firebase o `local:<usuario>` para la cuenta demo. Se persiste en `ninos.autor_uid`, `evaluaciones.autor_uid` y `alertas_pendientes.autor_uid`. |
+| Coherencia niño–evaluación–alerta | La evaluación hereda el autor del infante al insertarse; la alerta hereda el de la evaluación. Nunca se toma la cuenta que esté activa en ese instante. |
+| Selección para envío | Estricta por autor (`sincronizado = 0 AND autor_uid = ?`). Una evaluación solo se envía si su infante tiene el mismo autor. |
+| Contador de pendientes | Solo la cuenta activa. Los pendientes sin autor se informan aparte en la tarjeta y **no se envían**. |
+| Cambio de sesión durante una subida | El UID se captura al inicio: las rutas remotas y el marcado usan ese UID. Una confirmación tardía solo marca registros y estado de esa cuenta; no actualiza la tarjeta de la cuenta nueva. |
+| Datos anteriores a v8 | `autor_uid = NULL`. No existe evidencia inequívoca de autoría, así que **se conservan** (fichas, evaluaciones, relaciones, UUID, mediciones y flag `sincronizado`) y quedan **excluidos de la subida automática**. No se adjudican al primer usuario que entre. |
+| Visibilidad de la interfaz | Estricta por cuenta activa. Los registros heredados **no** aparecen en listas, detalle por ID, historial, mapas, zonas, alertas, CSV ni PDF. La tarjeta solo muestra el conteo agregado de **fichas heredadas pendientes de revisión**. |
+| Capturas sobre fichas heredadas | Bloqueadas en el repositorio, incluso por ID: una evaluación o alerta nueva exige que la ficha/evaluación tenga autor verificable y que coincida con la cuenta activa. |
+| Alertas críticas | Las reglas permiten leerlas solo a su autor (`promotorUid == request.auth.uid`). El acceso futuro de IPS/brigada queda como tarea aparte. |
+| Última subida confirmada | Tabla `estado_sincronizacion` (`autor_uid` PK). La escribe `FirestoreStrategy` solo cuando Firestore confirma escrituras reales. Una ejecución vacía, omitida o fallida no la modifica. |
+| Confirmación parcial | Se adopta semántica explícita: se marca y se fecha cada lote confirmado; si un lote posterior falla, la fecha corresponde a lo realmente confirmado y el resto queda pendiente. Una alerta ROJA debe confirmarse antes de marcar su evaluación. |
+| Persistencia anterior | La clave global `nutrilaguajira.ultima_sincronizacion` no tenía propietario verificable: se descarta al arrancar y no se muestra para ninguna cuenta. |
+
+**Pruebas de aceptación A–G:** `test/sincronizacion_autoria_test.dart` cubre
+teléfono compartido, carrera de sesión con confirmación pausada, demo, migración
+v7→v8, restauración de la fecha y fallos/reintentos idempotentes. El escenario G
+también se verificó de dos formas: con el adaptador real y reglas en
+`integration_test/firebase_emulador_test.dart` (caso “G real”) y con escrituras
+sintéticas REST en `tool/verificar_idempotencia_emulador.sh`.
+
+La integración real se ejecuta con Auth Emulator + Firestore Emulator y las
+reglas del proyecto mediante `tool/ejecutar_integracion_firebase.sh`. Ahí se
+comprueba el cambio Ana→Luis→Ana, las rutas remotas, los pendientes, las fechas
+confirmadas y que Luis reciba `permission-denied` al leer la ficha o la alerta
+de Ana.
+
+**Verificación de esta rama:** `flutter test` → **251/251**, `flutter analyze`
+→ sin observaciones, `dart format --set-exit-if-changed lib test tool
+integration_test` → limpio, y **4/4** pruebas de integración reales en el
+emulador Android con Firebase Emulator.
+
+### 6.7 Recuperación del historial propio desde Firestore (esquema v9)
+
+Ana puede iniciar sesión en una instalación nueva y recuperar explícitamente sus
+fichas y evaluaciones ya sincronizadas. La acción **“Recuperar mi historial”**
+vive en **Configuración** y solo aparece con una cuenta Firebase; la cuenta demo
+sigue siendo local.
+
+| Aspecto | Decisión |
+|---|---|
+| Esquema | v8 → v9 agrega `origen` a `ninos` y `evaluaciones` para conservar la procedencia del documento remoto. Las filas previas quedan en `NULL`. |
+| Lectura | `FirestoreLectorHistorial` lee solo `promotores/{uid}/ninos` y `.../evaluaciones`, ordenado por id de documento, con páginas de 50 y `Source.server`. No usa Admin SDK. |
+| Paginación | Primero se importan las fichas y después las evaluaciones, aunque lleguen en páginas distintas. Cada página se escribe en una transacción SQLite independiente. |
+| Identidad | Se usa `uid` + UUID estable del documento. Se ignora `idLocal` del origen. Las claves foráneas se resuelven con `ninoUuid` y el id autoincremental de la instalación receptora. |
+| Valores históricos | Se conservan fecha, edad, peso, talla, MUAC, edema, Z, clasificación, color, observación, coordenadas y `origen` tal como están en Firestore. No se recalcula el motor nutricional. |
+| Estado de sincronización | Las filas recuperadas quedan con `sincronizado = 1`; no entran en la cola de subida. La recuperación no crea alertas, no envía SMS y no toca `estado_sincronizacion`. |
+| Conflicto local | Si el UUID ya existe con `sincronizado = 0`, se conserva el registro local y se informa como conflicto. Si ya existe con otra autoría o `autor_uid = NULL`, se conserva y se marca para revisión. |
+| Registros ausentes en remoto | No se borran. Las fichas heredadas y los registros locales que no aparecen en la respuesta permanecen intactos. |
+| Documento incompleto | Una evaluación sin `ninoUuid` o con campos obligatorios inválidos no se inserta; se informa en “requieren revisión”. |
+| Interrupción | Cada página confirmada queda consistente. Un fallo posterior devuelve resultado parcial y “Reintentar” completa lo que falte sin duplicar. |
+| Servidor/caché | La ruta real usa `Source.server`. Una página marcada como caché se rechaza explícitamente, no se escribe en SQLite y no se presenta como confirmada; `desdeServidor = false` queda para resultados parciales o pruebas con lector inyectado. |
+| Cambio de sesión | El servicio captura el UID al inicio y se detiene si cambia. La pantalla no muestra el resultado de Ana si la sesión ya es de Luis. |
+| Segunda recuperación | Actualiza filas sincronizadas con novedades remotas, inserta las nuevas y omite duplicados por UUID. |
+
+**Límites conocidos:** la recuperación no descarga alertas críticas, no resuelve
+asignación entre brigadas, no incluye FCM ni bandeja IPS. La recuperación exige
+lectura confirmada por servidor: una página de caché se rechaza y no reemplaza
+datos locales. No hay una pantalla de revisión/asignación de fichas heredadas.
+La integración simuló dos instalaciones con **dos bases SQLite independientes en
+un solo emulador Android**; no se usaron dos dispositivos físicos.
+
+### 6.8 Remisión mínima de una evaluación (esquema v10)
+
+Ana remite una evaluación propia a Luis; Luis acusa «Recibida» y Ana ve el
+acuse en la ficha. La remisión es un documento independiente: **no cambia la
+autoría** del niño/evaluación ni da acceso a la carpeta de Ana.
+
+| Aspecto | Decisión |
+|---|---|
+| Esquema | v9 → v10 agrega `remisiones` (cola local y caché de acuses) y `receptores_habilitados`. No altera niños, evaluaciones ni alertas. |
+| Identidad | `remision.uuid` estable; `evaluacionUuid` y `ninoUuid` vinculan la visita. Se separan `emisorUid`, `receptorUid` y `confirmadaPor`. |
+| Creación | La remisión se guarda primero en SQLite con `sincronizada = 0`. Si no hay sesión/red, sobrevive al cierre y se reintenta con el mismo UUID. |
+| Colección | `remisiones/{uuid}`. Solo emisor y receptor asignado pueden leerla. Ana crea; Luis confirma una sola vez. |
+| Receptor | `receptores/{uid}` es una habilitación mínima y explícita. Cada cuenta se habilita a sí misma; el resto puede leer nombre para elegir destinatario. No es el directorio institucional. |
+| Campos compartidos | `ninoNombre`, `comunidad`, `fechaEvaluacion`, `edadMeses`, `pesoKg`, `tallaCm`, `muacCm`, `edema`, `clasificacion`, `color`, `observacion`, `lat`, `lng`, `origen`, `emisorNombre` y `receptorNombre`. Propósito: reconocer el caso y la visita en la bandeja. No se comparte documento, tutor, fecha de nacimiento, historial completo ni acceso a `promotores/{uid}/...`. |
+| Acuse | «Recibida» solo acredita recepción. Guarda `confirmadaPor`, `confirmadaPorNombre` y `confirmadaEn`. Atención clínica y cierre quedan para otra entrega. |
+| Idempotencia | Repetir el acuse no cambia la primera fecha. Una subida tardía o repetida de Ana no revierte `RECIBIDA`: el cliente lee el estado remoto y las reglas impiden reescribir una remisión recibida. |
+| Offline | La bandeja y la ficha se actualizan manualmente. Una confirmación sin red queda local (`sincronizada = 0`) y se reintenta después. |
+| Carrera de sesión | La cola usa el `emisorUid` capturado; si cambia la sesión, se detiene el envío y las remisiones restantes conservan su autora. |
+
+**Permisos verificados con clientes reales:**
+
+| Cuenta | Puede leer | Puede modificar |
+|---|---|---|
+| Ana (emisora) | Su ficha/evaluación; sus remisiones emitidas | Crear remisión y refrescar solo una remisión pendiente; no puede revertir un acuse |
+| Luis (receptor) | Únicamente la remisión asignada | Confirmar «Recibida»; no puede leer la carpeta ni el historial de Ana |
+| Tercera cuenta | Nada de `promotores/{ana}` ni de `remisiones` ajenas | Nada |
+| Demo | Solo datos locales | Nada remoto |
+
+**Límites de esta entrega:** actualización manual de bandeja/ficha, sin FCM ni
+notificaciones; sin asignación entre brigadas, directorio institucional,
+seguimiento clínico ni cierre del caso. La integración usó Auth/Firestore
+Emulator y dos bases SQLite en un solo emulador Android; no se usaron dos
+dispositivos físicos. Las reglas se probaron en emulador y **no se desplegaron**.
+
 
 > ⚠️ **Privacidad:** con cuenta institucional se envían datos de menores
 > (nombres, documento, medidas, coordenadas) a **Google Cloud, `us-east1`**. Los
@@ -263,16 +375,21 @@ sincronización con Firestore **no es interoperabilidad**: es un canal propio.
   centros de salud. Sin `SEND_SMS`, sin `SharedPreferences`.
 - **Sin cifrado local**: los datos de menores están en SQLite en claro. Aceptable
   para prototipo académico, no para producción.
-- **Tablas DEMO**: el cálculo usa `who_referencia_demo` (P/T) y
-  `who_edad_demo` (T/E y P/E, LMS); no son las tablas OMS completas. El reemplazo
-  por las oficiales es el **Gate 1** del roadmap. El aviso académico está en
-  "Acerca de".
+- ~~**Tablas DEMO**~~ ✅ **resuelto**: el cálculo usa `who_referencia_pt` y
+  `who_referencia_edad` (OMS 2006, LMS). El **contraste con la Resolución 2465
+  de 2016** está en
+  [`CONTRASTE_RESOLUCION_2465.md`](entrega_avance1_nutrilaguajira/CONTRASTE_RESOLUCION_2465.md)
+  (PDFs en `nutrilaguajira/tool/normativa_co/`). Resultado: la app cubre el
+  déficit por P/T y MUAC `< 11,5 cm`, pero **no** clasifica exceso de peso ni
+  T/E; el aviso académico está en "Acerca de".
 - **Emulador**: Google Messages abre en modo *onboarding*, por lo que el cuerpo
   del SMS no siempre se ve en el compositor; el intent y el `body` son correctos.
 - **Compañero de equipo**: falta agregarlo como colaborador de GitHub si va a
   hacer commits.
-- **Sincronización solo de subida**: no hay descarga ni restauración de SQLite en
-  un dispositivo nuevo (Caso 5 del `CONTEXTO_OPENCODE.md`).
+- **Recuperación explícita**: ya existe restauración de fichas/evaluaciones en
+  una instalación nueva desde Firestore (Configuración → Recuperar mi
+  historial). No descarga alertas, asignaciones, IPS ni datos de otras cuentas;
+  la recuperación automática queda para una entrega posterior.
 - **Firestore con datos identificables**: nombres y documento viajan a la nube;
   antes del piloto se requiere consentimiento extendido y acuerdo de tratamiento
   con Google.
@@ -283,7 +400,7 @@ sincronización con Firestore **no es interoperabilidad**: es un canal propio.
 ## 8. Cómo se verificó (repetir antes de cada entrega)
 
 1. `flutter analyze` → sin observaciones.
-2. `flutter test` → **110/110**.
+2. `flutter test` → **139/139**.
 3. `dart format --set-exit-if-changed lib test tool` → sin cambios.
 4. Emulador: login → registrar infante → evaluación → semáforo → cerrar app →
    reabrir → historial intacto; generar CSV/PDF; encolar y enviar una alerta;
@@ -318,7 +435,7 @@ Sesión pausada aquí. Todo está commiteado y subido; no hay trabajo a medias.
 
 | Ítem | Evidencia |
 |---|---|
-| Firebase integrado (Auth + Firestore, esquema v5) | commit `615f56d`; 110/110; `flutter build apk --debug` OK |
+| Firebase integrado (Auth + Firestore, esquema v7) | commit `615f56d`; 139/139; `flutter build apk --debug` OK |
 | Firebase CLI autenticada y reglas publicadas | `coachingedwin@gmail.com`; `deploy --only firestore:rules` → *released* |
 | Proyecto fijado | `.firebaserc` (commit `d8e25a9`) |
 | Documentos de campo | `fase_campo/` (borradores v0.1; consentimiento v0.2 con la nube declarada) |
@@ -347,7 +464,7 @@ Sesión pausada aquí. Todo está commiteado y subido; no hay trabajo a medias.
 cd ~/dev/NutriLaGuajira && git pull
 cd entrega_avance1_nutrilaguajira/nutrilaguajira
 flutter pub get
-flutter analyze && flutter test          # 0 issues / 110/110
+flutter analyze && flutter test          # 0 issues / 139/139
 dart format --output=none --set-exit-if-changed lib test tool
 
 firebase login:list                       # debe seguir coachingedwin@gmail.com

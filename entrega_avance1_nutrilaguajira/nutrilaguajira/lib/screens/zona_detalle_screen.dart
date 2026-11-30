@@ -6,6 +6,7 @@ import '../data/repositorio.dart';
 import '../services/fechas.dart';
 import '../theme/semaforo.dart';
 import '../widgets/componentes.dart';
+import '../services/formato_z.dart';
 
 /// Detalle de los casos ROJO de una ranchería, con sus coordenadas.
 class ZonaDetalleScreen extends StatefulWidget {
@@ -133,7 +134,7 @@ class _ZonaDetalleScreenState extends State<ZonaDetalleScreen> {
                         const SizedBox(height: 4),
                         Text(
                           '${Fechas.conHora(evaluacion.fechaEvaluacion)} · '
-                          'Z P/T ${evaluacion.zPesoTalla.toStringAsFixed(2)}',
+                          'Z P/T ${formatearZ(evaluacion.zPesoTalla)}',
                           style: TextStyle(
                             fontSize: 13,
                             color: esquema.onSurfaceVariant,

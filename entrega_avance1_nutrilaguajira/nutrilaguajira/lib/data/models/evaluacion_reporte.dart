@@ -53,10 +53,10 @@ class EvaluacionReporte {
   /// Clave persistida: 'verde' / 'amarillo' / 'rojo' (para filtros).
   final String color;
 
-  /// Z Talla/Edad (tabla por edad DEMO). Nulo en evaluaciones anteriores a v4.
+  /// Z Talla/Edad (tabla LMS OMS). Nulo en evaluaciones anteriores a v4.
   final double? zTallaEdad;
 
-  /// Z Peso/Edad (tabla por edad DEMO). Nulo en evaluaciones anteriores a v4.
+  /// Z Peso/Edad (tabla LMS OMS). Nulo en evaluaciones anteriores a v4.
   final double? zPesoEdad;
 
   final double? latitud;

@@ -64,7 +64,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       Sesion.aplicar(resultado);
-      await AppServices.sync.iniciar();
+      await AppServices.sync.iniciar(autorUid: Sesion.uid);
       if (!mounted) return;
 
       Navigator.of(context).pushReplacement(

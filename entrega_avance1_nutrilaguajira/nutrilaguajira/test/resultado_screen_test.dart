@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
+import 'package:nutrilaguajira/data/models/referencia_who.dart';
 import 'package:nutrilaguajira/screens/resultado_screen.dart';
 import 'package:nutrilaguajira/services/nutricion_service.dart';
 import 'package:nutrilaguajira/theme/tema.dart';
@@ -41,8 +42,10 @@ void main() {
       criterios: ['P/T: ...', 'T/E: ...', 'P/E: ...'],
       referencia: ReferenciaInterpolada(
         tallaCm: 75.7,
-        mediana: 9.34,
-        de: 0.96,
+        tipo: TipoReferenciaPt.longitud,
+        l: 1,
+        m: 9.34,
+        s: 0.1028,
         interpolada: true,
       ),
       muacEvaluado: true,

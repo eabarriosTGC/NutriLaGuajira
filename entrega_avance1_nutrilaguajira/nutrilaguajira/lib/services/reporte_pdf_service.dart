@@ -11,6 +11,7 @@ import '../data/models/evaluacion_reporte.dart';
 import '../theme/semaforo.dart';
 import 'fechas.dart';
 import 'reporte_csv_service.dart';
+import 'formato_z.dart';
 
 /// Generador de reportes PDF (RF-09).
 ///
@@ -18,7 +19,7 @@ import 'reporte_csv_service.dart';
 /// - Usa una TTF local (Roboto, Apache 2.0) con soporte Unicode: tildes, ñ,
 ///   ¿, ¡, «», guion largo (—), etc. No depende de servicios externos.
 /// - Incluye encabezado, resumen por semáforo y casos críticos (rojo) con
-///   Z P/T, Z T/E, Z P/E y coordenadas. El pie marca la fuente DEMO.
+///   Z P/T, Z T/E, Z P/E y coordenadas. El pie cita la fuente OMS.
 class ReportePdfService {
   /// Construye el PDF de las evaluaciones que cumplen [filtros].
   ///
@@ -75,7 +76,7 @@ class ReportePdfService {
             ),
             pw.SizedBox(height: 2),
             pw.Text(
-              'Fuente: tabla DEMO sin validez clínica — ver README del repo.',
+              'Fuente: WHO Child Growth Standards 2006 (LMS) — ver README del repo.',
               style: pw.TextStyle(
                 font: regular,
                 fontSize: 8,
@@ -175,9 +176,9 @@ class ReportePdfService {
                     e.nombreCompleto,
                     e.rancheria,
                     e.fechaEvaluacionTexto,
-                    e.zPesoTalla.toStringAsFixed(2),
-                    e.zTallaEdad?.toStringAsFixed(2) ?? 'N/D',
-                    e.zPesoEdad?.toStringAsFixed(2) ?? 'N/D',
+                    formatearZ(e.zPesoTalla),
+                    formatearZOpcional(e.zTallaEdad),
+                    formatearZOpcional(e.zPesoEdad),
                     e.tieneUbicacion
                         ? '${e.latitud!.toStringAsFixed(5)}, '
                               '${e.longitud!.toStringAsFixed(5)}'

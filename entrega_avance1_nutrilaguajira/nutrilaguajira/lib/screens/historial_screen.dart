@@ -8,6 +8,7 @@ import '../theme/semaforo.dart';
 import '../widgets/componentes.dart';
 import 'detalle_evaluacion_screen.dart';
 import 'seleccion_nino_screen.dart';
+import '../services/formato_z.dart';
 
 /// Historial de tamizajes, del más reciente al más antiguo.
 class HistorialScreen extends StatefulWidget {
@@ -162,7 +163,7 @@ class _HistorialScreenState extends State<HistorialScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Z ${evaluacion.zPesoTalla.toStringAsFixed(2)}',
+                                  'Z ${formatearZ(evaluacion.zPesoTalla)}',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: esquema.onSurfaceVariant,

@@ -11,7 +11,7 @@ import 'referencias_csv.dart';
 class ReferenciasLoader {
   ReferenciasLoader._();
 
-  static const String rutaAsset = 'assets/who_referencia_demo.csv';
+  static const String rutaAsset = 'assets/who_referencia_pt.csv';
 
   static Future<List<ReferenciaWho>> cargarDesdeAssets() async {
     final contenido = await rootBundle.loadString(rutaAsset);

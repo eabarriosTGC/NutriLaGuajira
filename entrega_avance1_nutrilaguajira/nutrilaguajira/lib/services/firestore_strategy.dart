@@ -16,6 +16,9 @@ class ResultadoSincronizacion {
     this.ninos = 0,
     this.evaluaciones = 0,
     this.alertas = 0,
+    this.escriturasConfirmadas = 0,
+    this.parcial = false,
+    this.ultimaSubidaConfirmada,
     this.detalle,
   });
 
@@ -25,21 +28,40 @@ class ResultadoSincronizacion {
       omitido = true,
       ninos = 0,
       evaluaciones = 0,
-      alertas = 0;
+      alertas = 0,
+      escriturasConfirmadas = 0,
+      parcial = false,
+      ultimaSubidaConfirmada = null;
 
   final bool exito;
   final bool omitido;
+
+  /// Registros confirmados en esta ejecución (no los seleccionados).
   final int ninos;
   final int evaluaciones;
   final int alertas;
+
+  /// Total de escrituras (registros + alertas) que Firestore confirmó.
+  final int escriturasConfirmadas;
+
+  /// `true` si un lote se confirmó y otro posterior falló.
+  final bool parcial;
+
+  /// Momento de la última escritura confirmada en esta ejecución.
+  final DateTime? ultimaSubidaConfirmada;
+
   final String? detalle;
 
   int get total => ninos + evaluaciones;
+
+  /// Una ejecución vacía no es una subida confirmada.
+  bool get huboEscrituras => escriturasConfirmadas > 0;
 
   @override
   String toString() =>
       'ResultadoSincronizacion(exito=$exito, omitido=$omitido, '
       'ninos=$ninos, evaluaciones=$evaluaciones, alertas=$alertas, '
+      'escriturasConfirmadas=$escriturasConfirmadas, parcial=$parcial, '
       'detalle=$detalle)';
 }
 
@@ -60,32 +82,55 @@ class FirestoreStrategy implements SincronizacionStrategy {
     AlmacenNube? almacen,
     Conectividad? conectividad,
     DateTime Function()? ahora,
+    int tamanoLote = 400,
   }) : _repo = repo, // ignore: prefer_initializing_formals
        _almacen = almacen ?? FirestoreAlmacen(),
        _conectividad = conectividad ?? ConectividadPlus(),
-       _ahora = ahora ?? DateTime.now;
+       _ahora = ahora ?? DateTime.now,
+       _tamanoLote = tamanoLote; // ignore: prefer_initializing_formals
 
   final Repositorio _repo;
   final AlmacenNube _almacen;
   final Conectividad _conectividad;
   final DateTime Function() _ahora;
 
+  /// Tamaño de bloque usado por la estrategia. Permite probar la confirmación
+  /// parcial (primer lote confirmado, segundo fallido) sin esperar 400 filas.
+  final int _tamanoLote;
+
   bool _enCurso = false;
 
   bool get _haySesionFirebase => _almacen.disponible && _almacen.uid != null;
 
-  /// Sube los registros pendientes en lotes. Nunca lanza: cualquier error de
-  /// red, permisos o configuración se devuelve como resultado fallido y los
-  /// datos permanecen en SQLite para el siguiente intento.
-  Future<ResultadoSincronizacion> sincronizar({bool forzar = false}) async {
+  /// Sube los registros pendientes **de [autorUid]** en lotes.
+  ///
+  /// La cuenta se captura al inicio y se usa tanto para construir las rutas
+  /// remotas como para filtrar y marcar los registros. Si la sesión cambia
+  /// mientras la subida está en curso, los documentos siguen yendo a la ruta de
+  /// la cuenta que la inició y la confirmación tardía solo toca sus registros.
+  ///
+  /// Nunca lanza: cualquier error de red, permisos o configuración se devuelve
+  /// como resultado fallido y los datos permanecen en SQLite para el siguiente
+  /// intento. Los identificadores son estables, así que reintentar no duplica
+  /// documentos en Firestore.
+  Future<ResultadoSincronizacion> sincronizar({
+    bool forzar = false,
+    String? autorUid,
+  }) async {
     if (_enCurso) {
       return const ResultadoSincronizacion.omitido(
         'Ya hay una sincronización en curso',
       );
     }
-    if (!_haySesionFirebase) {
+    final uid = autorUid ?? _almacen.uid;
+    if (!_almacen.disponible || uid == null || uid.isEmpty) {
       return const ResultadoSincronizacion.omitido(
         'Sin sesión de Firebase: los datos quedan en el dispositivo',
+      );
+    }
+    if (_almacen.uid != uid) {
+      return const ResultadoSincronizacion.omitido(
+        'La sesión cambió antes de iniciar: no se envió nada',
       );
     }
 
@@ -99,71 +144,117 @@ class FirestoreStrategy implements SincronizacionStrategy {
     }
 
     _enCurso = true;
+    var ninosConfirmados = 0;
+    var evaluacionesConfirmadas = 0;
+    var alertasConfirmadas = 0;
+    DateTime? ultimaConfirmada;
     try {
-      final ninos = await _repo.ninosPendientes();
-      final evaluaciones = await _repo.evaluacionesPendientes();
+      final ninos = await _repo.ninosPendientes(autorUid: uid);
+      final evaluaciones = await _repo.evaluacionesPendientes(autorUid: uid);
 
       if (ninos.isEmpty && evaluaciones.isEmpty) {
+        // Una comprobación sin pendientes no es una subida confirmada.
         return const ResultadoSincronizacion(
           exito: true,
           detalle: 'No hay registros pendientes',
         );
       }
 
-      final uid = _almacen.uid!;
-      final documentos = <DocumentoNube>[];
-      final alertas = <DocumentoNube>[];
+      final momento = _ahora();
 
-      for (final nino in ninos) {
-        documentos.add(documentoNino(uid, nino));
+      // 1) Infantes primero: una evaluación siempre referencia un infante ya
+      //    escrito. Cada bloque confirmado se marca y actualiza la fecha.
+      for (final bloque in _lotes(ninos, _tamanoLote)) {
+        await _almacen.guardarLote(
+          bloque.map((nino) => documentoNino(uid, nino)).toList(),
+        );
+        await _repo.marcarSincronizados(
+          autorUid: uid,
+          ninos: bloque.map((nino) => nino.id).whereType<int>(),
+          momento: momento,
+        );
+        await _repo.registrarSubidaConfirmada(autorUid: uid, momento: momento);
+        ninosConfirmados += bloque.length;
+        ultimaConfirmada = momento;
       }
-      for (final evaluacion in evaluaciones) {
-        documentos.add(documentoEvaluacion(uid, evaluacion));
-        // Caso ROJO: copia adicional a la colección global que vigila la
-        // brigada central. Se envía en un segundo lote: si falla, los
-        // registros quedan pendientes y la alerta se reintenta en el siguiente
-        // ciclo (la escritura es idempotente).
-        if (esCritica(evaluacion)) {
-          alertas.add(documentoAlertaCritica(uid, evaluacion));
+
+      // 2) Evaluaciones. Si una evaluación es ROJA, su alerta crítica debe
+      //    confirmarse antes de marcarla como sincronizada; así un fallo de la
+      //    alerta conserva la evaluación pendiente y se reintenta sin duplicar
+      //    (mismos UUID).
+      for (final bloque in _lotes(evaluaciones, _tamanoLote)) {
+        final documentosEval = bloque
+            .map((evaluacion) => documentoEvaluacion(uid, evaluacion))
+            .toList();
+        final documentosAlerta = bloque
+            .where(esCritica)
+            .map((evaluacion) => documentoAlertaCritica(uid, evaluacion))
+            .toList();
+
+        await _almacen.guardarLote(documentosEval);
+        if (documentosAlerta.isNotEmpty) {
+          await _almacen.guardarLote(documentosAlerta);
         }
+        await _repo.marcarSincronizados(
+          autorUid: uid,
+          evaluaciones: bloque
+              .map((evaluacion) => evaluacion.id)
+              .whereType<int>(),
+          momento: momento,
+        );
+        await _repo.registrarSubidaConfirmada(autorUid: uid, momento: momento);
+        evaluacionesConfirmadas += bloque.length;
+        alertasConfirmadas += documentosAlerta.length;
+        ultimaConfirmada = momento;
       }
-
-      await _almacen.guardarLote(documentos);
-      if (alertas.isNotEmpty) {
-        await _almacen.guardarLote(alertas);
-      }
-
-      // Solo se marca como sincronizado lo que Firestore confirmó.
-      await _repo.marcarSincronizados(
-        ninos: ninos.map((nino) => nino.id).whereType<int>(),
-        evaluaciones: evaluaciones
-            .map((evaluacion) => evaluacion.id)
-            .whereType<int>(),
-        momento: _ahora(),
-      );
 
       return ResultadoSincronizacion(
         exito: true,
-        ninos: ninos.length,
-        evaluaciones: evaluaciones.length,
-        alertas: alertas.length,
+        ninos: ninosConfirmados,
+        evaluaciones: evaluacionesConfirmadas,
+        alertas: alertasConfirmadas,
+        escriturasConfirmadas:
+            ninosConfirmados + evaluacionesConfirmadas + alertasConfirmadas,
+        ultimaSubidaConfirmada: ultimaConfirmada,
         detalle:
-            'Sincronizado: ${ninos.length} infantes y '
-            '${evaluaciones.length} evaluaciones',
+            'Sincronizado: $ninosConfirmados infantes y '
+            '$evaluacionesConfirmadas evaluaciones',
       );
     } catch (error) {
       // Manejo silencioso: la app sigue operando offline y se reintenta al
       // recuperar la conexión o al pulsar el indicador de la nube.
+      final parcial = ninosConfirmados > 0 || evaluacionesConfirmadas > 0;
       debugPrint(
         '[NutriLaGuajira] No se pudo sincronizar con Firestore '
         '(los datos siguen en SQLite): $error',
       );
       return ResultadoSincronizacion(
         exito: false,
-        detalle: 'No se pudo sincronizar: $error',
+        ninos: ninosConfirmados,
+        evaluaciones: evaluacionesConfirmadas,
+        alertas: alertasConfirmadas,
+        escriturasConfirmadas:
+            ninosConfirmados + evaluacionesConfirmadas + alertasConfirmadas,
+        parcial: parcial,
+        ultimaSubidaConfirmada: ultimaConfirmada,
+        detalle: parcial
+            ? 'Sincronización parcial: se confirmó un lote y falló el '
+                  'siguiente; el resto queda pendiente'
+            : 'No se pudo sincronizar: $error',
       );
     } finally {
       _enCurso = false;
+    }
+  }
+
+  /// Divide [elementos] en bloques de [tamano] (mínimo 1).
+  static Iterable<List<T>> _lotes<T>(List<T> elementos, int tamano) sync* {
+    final paso = tamano < 1 ? 1 : tamano;
+    for (var inicio = 0; inicio < elementos.length; inicio += paso) {
+      final fin = inicio + paso < elementos.length
+          ? inicio + paso
+          : elementos.length;
+      yield elementos.sublist(inicio, fin);
     }
   }
 
@@ -178,8 +269,14 @@ class FirestoreStrategy implements SincronizacionStrategy {
         'Sin sesión de Firebase: alerta guardada solo en el dispositivo',
       );
     }
+    final uid = _almacen.uid!;
+    final autor = alerta.autorUid;
+    if (autor != null && autor != uid) {
+      return const ResultadoEnvio.fallo(
+        'La alerta pertenece a otra cuenta: no se envía',
+      );
+    }
     try {
-      final uid = _almacen.uid!;
       await _almacen.guardarLote([documentoAlertaDesdePendiente(uid, alerta)]);
       return const ResultadoEnvio.exito('Alerta enviada a Firestore');
     } catch (error) {
@@ -217,6 +314,7 @@ class FirestoreStrategy implements SincronizacionStrategy {
       'actualizadoEnLocal': (nino.updatedAt ?? DateTime.now())
           .toIso8601String(),
       'promotorUid': uid,
+      if (nino.autorUid != null) 'autorUid': nino.autorUid,
       'origen': 'nutrilaguajira-movil',
     });
   }
@@ -252,6 +350,7 @@ class FirestoreStrategy implements SincronizacionStrategy {
       'actualizadoEnLocal': (evaluacion.updatedAt ?? DateTime.now())
           .toIso8601String(),
       'promotorUid': uid,
+      if (evaluacion.autorUid != null) 'autorUid': evaluacion.autorUid,
       'origen': 'nutrilaguajira-movil',
     });
   }
@@ -268,6 +367,7 @@ class FirestoreStrategy implements SincronizacionStrategy {
     );
     return DocumentoNube('alertas_criticas/${uid}_$idEvaluacion', {
       'promotorUid': uid,
+      if (evaluacion.autorUid != null) 'autorUid': evaluacion.autorUid,
       'ninoUuid': ninoUuid,
       if (evaluacion.ninoNombre != null) 'ninoNombre': evaluacion.ninoNombre,
       if (evaluacion.comunidad != null) 'comunidad': evaluacion.comunidad,
@@ -295,6 +395,7 @@ class FirestoreStrategy implements SincronizacionStrategy {
     final id = '${uid}_alerta_${alerta.id ?? alerta.idEvaluacion}';
     return DocumentoNube('alertas_criticas/$id', {
       'promotorUid': uid,
+      if (alerta.autorUid != null) 'autorUid': alerta.autorUid,
       'evaluacionIdLocal': alerta.idEvaluacion,
       'infanteIdLocal': alerta.idInfante,
       'severidad': alerta.severidad,

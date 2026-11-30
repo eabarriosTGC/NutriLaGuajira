@@ -4,4 +4,7 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Solo en debug: los emuladores locales de Firebase usan HTTP claro en
+         10.0.2.2. La build release no habilita tráfico sin TLS. -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>

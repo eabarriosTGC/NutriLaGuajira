@@ -1,0 +1,434 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
+import 'package:nutrilaguajira/data/models/evaluacion.dart';
+import 'package:nutrilaguajira/data/models/nino.dart';
+import 'package:nutrilaguajira/data/models/referencia_edad.dart';
+import 'package:nutrilaguajira/data/models/referencia_who.dart';
+import 'package:nutrilaguajira/data/models/remision.dart';
+import 'package:nutrilaguajira/data/repositorio.dart';
+import 'package:nutrilaguajira/services/remision_service.dart';
+import 'package:nutrilaguajira/services/referencias_edad_loader.dart';
+import 'package:nutrilaguajira/services/referencias_loader.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _AlmacenRemisionesFalso implements AlmacenRemisiones {
+  _AlmacenRemisionesFalso({
+    required this.uid,
+    this.disponible = true,
+    Map<String, Remision>? documentos,
+    List<ReceptorHabilitado>? receptores,
+  }) : documentos = documentos ?? <String, Remision>{},
+       receptores = receptores ?? <ReceptorHabilitado>[];
+
+  @override
+  String? uid;
+
+  @override
+  bool disponible;
+
+  final Map<String, Remision> documentos;
+  final List<ReceptorHabilitado> receptores;
+  final List<String> uuidCreados = <String>[];
+  int crearLlamadas = 0;
+  int? cambiarUidDespuesDeCrear;
+  String? nuevoUid;
+
+  @override
+  Future<Remision> crearOActualizar(Remision remision) async {
+    crearLlamadas++;
+    uuidCreados.add(remision.uuid);
+    if (cambiarUidDespuesDeCrear == crearLlamadas) {
+      uid = nuevoUid;
+    }
+    final existente = documentos[remision.uuid];
+    if (existente != null) return existente;
+    final guardada = remision.copyWith(sincronizada: true);
+    documentos[remision.uuid] = guardada;
+    return guardada;
+  }
+
+  @override
+  Future<List<Remision>> leerAsignadas(String receptorUid) async {
+    return documentos.values
+        .where((remision) => remision.receptorUid == receptorUid)
+        .toList();
+  }
+
+  @override
+  Future<List<Remision>> leerEmitidas(String emisorUid) async {
+    return documentos.values
+        .where((remision) => remision.emisorUid == emisorUid)
+        .toList();
+  }
+
+  @override
+  Future<Remision> confirmarRecibida({
+    required String uuid,
+    required String receptorUid,
+    required String receptorNombre,
+    required DateTime momento,
+  }) async {
+    final actual = documentos[uuid];
+    if (actual == null) throw StateError('no existe');
+    if (actual.receptorUid != receptorUid) throw StateError('otro receptor');
+    if (actual.estado == EstadoRemision.recibida) return actual;
+    final confirmada = actual.copyWith(
+      estado: EstadoRemision.recibida,
+      confirmadaEn: momento,
+      confirmadaPor: receptorUid,
+      confirmadaPorNombre: receptorNombre,
+      actualizadaEn: momento,
+    );
+    documentos[uuid] = confirmada;
+    return confirmada;
+  }
+
+  @override
+  Future<void> registrarReceptor({
+    required String uid,
+    required String nombre,
+  }) async {
+    receptores.removeWhere((receptor) => receptor.uid == uid);
+    receptores.add(ReceptorHabilitado(uid: uid, nombre: nombre));
+  }
+
+  @override
+  Future<List<ReceptorHabilitado>> leerReceptores() async =>
+      List<ReceptorHabilitado>.of(receptores);
+}
+
+void main() {
+  late Directory temporal;
+  late Repositorio repo;
+  late List<ReferenciaWho> referenciasPt;
+  late List<ReferenciaEdad> referenciasEdad;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    referenciasPt = ReferenciasLoader.desdeCsv(
+      File('assets/who_referencia_pt.csv').readAsStringSync(),
+    );
+    referenciasEdad = ReferenciasEdadLoader.desdeCsv(
+      File('assets/who_referencia_edad.csv').readAsStringSync(),
+    );
+  });
+
+  Future<void> abrirInstalacion(String nombre, {required String autor}) async {
+    DbNutriLaGuajira.instance.configurarParaPruebas(
+      ruta: '${temporal.path}/$nombre.db',
+      referencias: referenciasPt,
+      referenciasEdad: referenciasEdad,
+      omitirSemilla: true,
+    );
+    repo = Repositorio(autorActual: autor);
+    await repo.contarNinos();
+  }
+
+  setUp(() async {
+    temporal = await Directory.systemTemp.createTemp('remision_test_');
+  });
+
+  tearDown(() async {
+    await DbNutriLaGuajira.instance.cerrar();
+    if (temporal.existsSync()) {
+      await temporal.delete(recursive: true);
+    }
+  });
+
+  Future<(Nino, Evaluacion)> crearCaso(String autor) async {
+    repo.establecerAutor(autor);
+    final idNino = await repo.insertarNino(
+      Nino(
+        nombres: 'Ana',
+        apellidos: 'Remitente',
+        documento: 'REM-${DateTime.now().microsecondsSinceEpoch}',
+        fechaNacimiento: DateTime(2024, 9, 15),
+        sexo: 'F',
+        tutor: 'Tutora',
+        comunidad: 'Ranchería Remota',
+      ),
+    );
+    final nino = (await repo.ninoPorId(idNino))!;
+    final idEval = await repo.insertarEvaluacion(
+      Evaluacion(
+        ninoId: idNino,
+        fecha: DateTime(2026, 11, 28, 10),
+        edadMeses: 26,
+        pesoKg: 8.8,
+        tallaCm: 85,
+        muacCm: 12,
+        edema: true,
+        zPesoTalla: -3.1,
+        clasificacion: 'ROJO',
+        color: 'rojo',
+        observacion: 'Caso remitido.',
+        autorUid: autor,
+      ),
+    );
+    final evaluacion = (await repo.evaluacionPorId(idEval))!;
+    return (nino, evaluacion);
+  }
+
+  test(
+    'A/C. cola offline, envío, bandeja, acuse offline y segunda confirmación',
+    () async {
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      final (nino, evaluacion) = await crearCaso('uid-ana');
+      final receptor = const ReceptorHabilitado(
+        uid: 'uid-luis',
+        nombre: 'Luis',
+      );
+      final almacen = _AlmacenRemisionesFalso(
+        uid: 'uid-luis',
+        disponible: false,
+      );
+      final servicioAna = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 11, 30, 9),
+      );
+
+      final creada = await servicioAna.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: receptor,
+        emisorUid: 'uid-ana',
+        emisorNombre: 'Ana',
+      );
+
+      expect(creada.exito, isTrue);
+      expect(creada.errorRecuperable, isTrue);
+      final pendiente = (await repo.remisionesEmitidas('uid-ana')).single;
+      expect(pendiente.sincronizada, isFalse);
+      expect(pendiente.uuid, creada.remision!.uuid);
+      expect(almacen.documentos, isEmpty);
+
+      // Simula reinicio: se reabre la misma base.
+      await DbNutriLaGuajira.instance.cerrar();
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      expect(
+        (await repo.remisionesEmitidas('uid-ana')).single.uuid,
+        pendiente.uuid,
+      );
+
+      // Reconecta y reintenta con el mismo UUID.
+      almacen
+        ..uid = 'uid-ana'
+        ..disponible = true;
+      final envio = await servicioAna.enviarPendientesEmisor('uid-ana');
+      expect(envio.exito, isTrue);
+      expect(envio.enviadas, 1);
+      expect(almacen.documentos.keys, <String>{pendiente.uuid});
+      expect(
+        (await repo.remisionPorUuid(pendiente.uuid))!.sincronizada,
+        isTrue,
+      );
+
+      // Luis en otra instalación ve solo la remisión asignada.
+      await abrirInstalacion('luis', autor: 'uid-luis');
+      almacen.uid = 'uid-luis';
+      final servicioLuis = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 11, 30, 10),
+      );
+      final bandeja = await servicioLuis.actualizarBandeja('uid-luis');
+      expect(bandeja.exito, isTrue);
+      expect(bandeja.actualizadas, 1);
+      final recibida = (await repo.remisionesRecibidas('uid-luis')).single;
+      expect(recibida.evaluacionUuid, evaluacion.uuid);
+      expect(recibida.ninoNombre, 'Ana Remitente');
+      expect(recibida.pesoKg, 8.8);
+      expect(recibida.emisorUid, 'uid-ana');
+      expect(recibida.receptorUid, 'uid-luis');
+      expect(recibida.recibida, isFalse);
+
+      // Confirma sin conexión; queda pendiente y conserva la fecha.
+      almacen.disponible = false;
+      final acuseOffline = await servicioLuis.confirmarRecibida(
+        remision: recibida,
+        receptorUid: 'uid-luis',
+        receptorNombre: 'Luis',
+      );
+      expect(acuseOffline.exito, isTrue);
+      expect(acuseOffline.errorRecuperable, isTrue);
+      final acuseLocal = (await repo.remisionesRecibidas('uid-luis')).single;
+      expect(acuseLocal.recibida, isTrue);
+      expect(acuseLocal.sincronizada, isFalse);
+      final primeraFecha = acuseLocal.confirmadaEn!;
+      expect(acuseLocal.confirmadaPor, 'uid-luis');
+      expect(acuseLocal.confirmadaPorNombre, 'Luis');
+
+      // Repetir el acuse antes de sincronizar no cambia la fecha.
+      final repetido = await servicioLuis.confirmarRecibida(
+        remision: acuseLocal,
+        receptorUid: 'uid-luis',
+        receptorNombre: 'Luis',
+      );
+      expect(repetido.remision!.confirmadaEn, primeraFecha);
+
+      // Reconecta y envía la confirmación pendiente.
+      almacen.disponible = true;
+      final envioAcuse = await servicioLuis.enviarConfirmacionesPendientes(
+        'uid-luis',
+        receptorNombre: 'Luis',
+      );
+      expect(envioAcuse.confirmadas, 1);
+      expect(almacen.documentos[pendiente.uuid]!.recibida, isTrue);
+      expect(almacen.documentos[pendiente.uuid]!.confirmadaEn, primeraFecha);
+
+      // Ana descarga el acuse y lo conserva al reabrir.
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      almacen.uid = 'uid-ana';
+      final servicioAna2 = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 11, 30, 11),
+      );
+      final actualizacion = await servicioAna2.actualizarEmitidas('uid-ana');
+      expect(actualizacion.exito, isTrue);
+      final enAna = (await repo.remisionesEmitidas('uid-ana')).single;
+      expect(enAna.recibida, isTrue);
+      expect(enAna.confirmadaPorNombre, 'Luis');
+      expect(enAna.confirmadaEn, primeraFecha);
+
+      await DbNutriLaGuajira.instance.cerrar();
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      expect(
+        (await repo.remisionesEmitidas('uid-ana')).single.recibida,
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'D. una subida tardía de Ana no revierte una remisión recibida',
+    () async {
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      final (nino, evaluacion) = await crearCaso('uid-ana');
+      final almacen = _AlmacenRemisionesFalso(uid: 'uid-ana');
+      final servicio = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 11, 30, 9),
+      );
+      final creada = await servicio.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: const ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+        emisorUid: 'uid-ana',
+        emisorNombre: 'Ana',
+      );
+      final uuid = creada.remision!.uuid;
+      almacen.documentos[uuid] = almacen.documentos[uuid]!.copyWith(
+        estado: EstadoRemision.recibida,
+        confirmadaEn: DateTime(2026, 11, 30, 10),
+        confirmadaPor: 'uid-luis',
+        confirmadaPorNombre: 'Luis',
+      );
+
+      // Fuerza una copia local atrasada y reintenta.
+      final db = await DbNutriLaGuajira.instance.bd;
+      await db.update(
+        DbNutriLaGuajira.tablaRemisiones,
+        {'estado': 'PENDIENTE', 'sincronizada': 0},
+        where: 'uuid = ?',
+        whereArgs: [uuid],
+      );
+      final envio = await servicio.enviarPendientesEmisor('uid-ana');
+      expect(envio.exito, isTrue);
+      final local = (await repo.remisionPorUuid(uuid))!;
+      expect(local.recibida, isTrue);
+      expect(local.confirmadaPorNombre, 'Luis');
+      expect(local.confirmadaEn, DateTime(2026, 11, 30, 10));
+    },
+  );
+
+  test('E. sesión cambiada a mitad conserva la atribución de Ana', () async {
+    await abrirInstalacion('ana', autor: 'uid-ana');
+    final (nino1, eval1) = await crearCaso('uid-ana');
+    final (nino2, eval2) = await crearCaso('uid-ana');
+    final almacen = _AlmacenRemisionesFalso(uid: 'uid-luis', disponible: false);
+    final servicio = RemisionService(repo: repo, almacen: almacen);
+    final receptor = const ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis');
+    await servicio.crearRemision(
+      evaluacion: eval1,
+      nino: nino1,
+      receptor: receptor,
+      emisorUid: 'uid-ana',
+      emisorNombre: 'Ana',
+    );
+    await servicio.crearRemision(
+      evaluacion: eval2,
+      nino: nino2,
+      receptor: receptor,
+      emisorUid: 'uid-ana',
+      emisorNombre: 'Ana',
+    );
+    almacen
+      ..uid = 'uid-ana'
+      ..disponible = true
+      ..cambiarUidDespuesDeCrear = 1
+      ..nuevoUid = 'uid-luis';
+
+    final resultado = await servicio.enviarPendientesEmisor('uid-ana');
+
+    expect(resultado.exito, isFalse);
+    expect(resultado.omitido, isTrue);
+    expect(resultado.enviadas, 1);
+    expect(await repo.remisionesPendientesEnvio('uid-ana'), hasLength(1));
+    expect(almacen.crearLlamadas, 1);
+  });
+
+  test(
+    'F. el receptor solo recibe su remisión, no las de otra cuenta',
+    () async {
+      await abrirInstalacion('luis', autor: 'uid-luis');
+      final ana = Remision(
+        uuid: 'rem-ana',
+        evaluacionUuid: 'eval-ana',
+        ninoUuid: 'nino-ana',
+        emisorUid: 'uid-ana',
+        receptorUid: 'uid-luis',
+        emisorNombre: 'Ana',
+        receptorNombre: 'Luis',
+        creadaEn: DateTime(2026, 11, 30, 9),
+        ninoNombre: 'Niño de Ana',
+        comunidad: 'Comunidad A',
+        fechaEvaluacion: DateTime(2026, 11, 29),
+      );
+      final otra = Remision(
+        uuid: 'rem-otra',
+        evaluacionUuid: 'eval-otra',
+        ninoUuid: 'nino-otra',
+        emisorUid: 'uid-otra',
+        receptorUid: 'uid-tercero',
+        emisorNombre: 'Otra',
+        receptorNombre: 'Tercero',
+        creadaEn: DateTime(2026, 11, 30, 9),
+        ninoNombre: 'Niño ajeno',
+        comunidad: 'Comunidad B',
+        fechaEvaluacion: DateTime(2026, 11, 30),
+      );
+      final almacen = _AlmacenRemisionesFalso(
+        uid: 'uid-luis',
+        documentos: <String, Remision>{
+          ana.uuid: ana.copyWith(sincronizada: true),
+          otra.uuid: otra.copyWith(sincronizada: true),
+        },
+      );
+      final servicio = RemisionService(repo: repo, almacen: almacen);
+
+      final bandeja = await servicio.actualizarBandeja('uid-luis');
+
+      expect(bandeja.actualizadas, 1);
+      final recibidas = await repo.remisionesRecibidas('uid-luis');
+      expect(recibidas, hasLength(1));
+      expect(recibidas.single.uuid, 'rem-ana');
+      expect(await repo.remisionPorUuid('rem-otra'), isNull);
+    },
+  );
+}

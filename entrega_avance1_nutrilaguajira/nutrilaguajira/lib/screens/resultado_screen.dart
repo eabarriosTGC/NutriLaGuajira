@@ -236,8 +236,9 @@ class ResultadoScreen extends StatelessWidget {
                     ),
                   const Divider(),
                   Text(
-                    'Tabla de referencia en modo DEMOSTRACIÓN: no es validación '
-                    'clínica final.',
+                    'Tablas de referencia OMS 2006 (LMS). Prototipo académico: no '
+                    'sustituye la validación clínica ni el anexo de la '
+                    'Resolución 2465 de 2016.',
                     style: TextStyle(
                       fontSize: 12,
                       color: esquema.onSurfaceVariant,

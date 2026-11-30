@@ -26,6 +26,8 @@ class Evaluacion {
     this.lng,
     this.uuid,
     this.updatedAt,
+    this.autorUid,
+    this.origen,
   });
 
   final int? id;
@@ -38,7 +40,7 @@ class Evaluacion {
   final bool edema;
   final double zPesoTalla;
 
-  /// Z Talla/Edad y Z Peso/Edad (tabla por edad DEMO). Son informativos y
+  /// Z Talla/Edad y Z Peso/Edad (tabla LMS OMS). Son informativos y
   /// quedan `null` en evaluaciones anteriores a la migración v4.
   final double? zTallaEdad;
   final double? zPesoEdad;
@@ -61,6 +63,13 @@ class Evaluacion {
 
   /// Última modificación local (estrategia "última escritura gana").
   final DateTime? updatedAt;
+
+  /// Identidad que capturó la evaluación. Se hereda del infante al insertar,
+  /// de modo que la relación niño–evaluación conserve una atribución coherente.
+  final String? autorUid;
+
+  /// Procedencia registrada en el documento remoto (`origen`).
+  final String? origen;
 
   /// Coordenadas de la ranchería en el momento del tamizaje. Son opcionales:
   /// en zonas sin señal GPS quedan en `null` y el tamizaje es igualmente válido.
@@ -95,6 +104,8 @@ class Evaluacion {
     'lng': lng,
     if (uuid != null) 'uuid': uuid,
     if (updatedAt != null) 'updated_at': updatedAt!.toIso8601String(),
+    'autor_uid': autorUid,
+    'origen': origen,
   };
 
   /// Copia con el id asignado por SQLite (la insercion devuelve el rowid).
@@ -121,6 +132,8 @@ class Evaluacion {
     lng: lng,
     uuid: uuid,
     updatedAt: updatedAt,
+    autorUid: autorUid,
+    origen: origen,
   );
 
   factory Evaluacion.fromMap(Map<String, Object?> map) => Evaluacion(
@@ -148,5 +161,7 @@ class Evaluacion {
     updatedAt: map['updated_at'] == null
         ? null
         : DateTime.tryParse(map['updated_at'] as String),
+    autorUid: map['autor_uid'] as String?,
+    origen: map['origen'] as String?,
   );
 }

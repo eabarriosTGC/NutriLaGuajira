@@ -19,23 +19,31 @@ class NutriLaGuajiraApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'NutriLaGuajira',
-      debugShowCheckedModeBanner: false,
-      theme: construirTema(Brightness.light),
-      darkTheme: construirTema(Brightness.dark),
-      // La app se usa en campo y a plena luz: tema claro por defecto.
-      themeMode: ThemeMode.light,
-      // Toda la interfaz en español, incluidos los diálogos del sistema
-      // (selector de fecha, menús de copiar/pegar, tooltips).
-      locale: const Locale('es'),
-      supportedLocales: const [Locale('es'), Locale('en')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      home: const PantallaArranque(),
+    // El modo de alto contraste se persiste en SharedPreferences y se aplica en
+    // caliente: al encender el Switch de configuración (S6.3) esta escucha
+    // reconstruye el MaterialApp con el tema endurecido.
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppServices.preferencias.altoContraste,
+      builder: (context, altoContraste, _) => MaterialApp(
+        title: 'NutriLaGuajira',
+        debugShowCheckedModeBanner: false,
+        theme: altoContraste
+            ? construirTemaAltoContraste()
+            : construirTema(Brightness.light),
+        darkTheme: construirTema(Brightness.dark),
+        // La app se usa en campo y a plena luz: tema claro por defecto.
+        themeMode: ThemeMode.light,
+        // Toda la interfaz en español, incluidos los diálogos del sistema
+        // (selector de fecha, menús de copiar/pegar, tooltips).
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: const PantallaArranque(),
+      ),
     );
   }
 }

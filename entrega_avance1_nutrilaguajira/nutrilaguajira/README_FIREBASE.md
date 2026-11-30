@@ -147,8 +147,9 @@ Notas:
 - El `uuid` local (no el `id` autoincremental) es el id del documento. Así dos
   dispositivos no colisionan y reintentar es idempotente (`set(merge: true)`).
 - Cada lote usa `WriteBatch` (máximo 400 escrituras por lote en este código).
-- Los ROJOS generan además un documento en `alertas_criticas`, que el panel
-  central podrá escuchar con `snapshots()`.
+- Los ROJOS generan además un documento en `alertas_criticas`. En el modelo
+  actual **solo su autor autenticado puede leerlo**; el acceso de una IPS o
+  brigada requiere una tarea aparte (Custom Claims o colección agregada).
 - Estrategia de conflictos: **última escritura gana** con `sincronizadoEn`
   (hora del servidor) y `actualizadoEnLocal`.
 - No se usa Firebase Storage: no se suben PDF ni imágenes en esta fase.
@@ -187,20 +188,117 @@ Toca el icono de nube/sync en la tarjeta de la pantalla principal. Si estás
 offline, los datos permanecen pendientes y la app no se cierra ni muestra un
 error bloqueante.
 
-### C. Consultas rápidas para el panel central
+### C. Alertas críticas y acceso central
 
-```dart
-// Casos críticos vivos, más recientes primero
-FirebaseFirestore.instance
-    .collection('alertas_criticas')
-    .where('atendida', isEqualTo: false)
-    .orderBy('fecha', descending: true)
-    .snapshots();
+En el modelo actual cada alerta crítica es privada de su autor. Un promotor
+autenticado puede leer su propia alerta; otra cuenta no puede hacerlo, aunque
+conozca el ID del documento. Esto se verifica con Auth/Firestore Emulator en
+`integration_test/firebase_emulador_test.dart`.
+
+El panel de IPS/brigada y las notificaciones FCM quedan para una entrega
+posterior. Cuando se aborden, deben usar un rol explícito (Custom Claims) o una
+colección agregada; **no** se debe abrir la lectura de `alertas_criticas` a
+cualquier usuario autenticado.
+
+### D. Migración de autoría
+
+La migración v7→v8 agrega `autor_uid` a niños, evaluaciones y alertas. Los
+registros existentes quedan con `autor_uid = NULL`: se conservan en SQLite, no
+se atribuyen a la primera cuenta que entre y **no se muestran ni exportan** como
+datos nominales. La cuenta activa solo ve el conteo agregado de fichas heredadas
+pendientes de revisión. Una ficha heredada tampoco admite evaluaciones ni
+alertas nuevas hasta que exista una revisión de autoría fuera de esta entrega.
+
+La migración v8→v9 agrega `origen` a niños y evaluaciones para conservar la
+procedencia que trae el documento remoto. Las filas anteriores quedan con
+`origen = NULL`.
+
+### E. Recuperar el historial en una instalación nueva
+
+La acción **Configuración → Recuperar mi historial** solo aparece con una cuenta
+Firebase. Lee únicamente `promotores/{uid}/ninos` y
+`promotores/{uid}/evaluaciones` con `Source.server`, en páginas de 50.
+
+- Identifica por UID + UUID estable; ignora `idLocal`.
+- Importa primero las fichas y resuelve la evaluación por `ninoUuid` contra el
+  id local de esa instalación.
+- Cada página es una transacción SQLite. Un corte deja consistente lo
+  confirmado y el botón **Reintentar** completa lo que falte.
+- Las filas recuperadas quedan `sincronizado = 1`. No crean alertas, no envían
+  SMS, no se encolan y no cambian la última subida confirmada.
+- Si el UUID ya existe con un cambio local pendiente, se conserva el local y se
+  informa el conflicto. Los registros locales que no están en Firestore y las
+  fichas heredadas no se tocan.
+- Una evaluación sin `ninoUuid` o un documento incompleto se informa como
+  “requiere revisión” y no se inserta.
+- La pantalla distingue lectura confirmada por servidor y resultado parcial. La
+  ruta real usa `Source.server`; una página de caché se rechaza y no se importa,
+  y no se muestra el resultado de la cuenta anterior si cambió la sesión.
+
+La integración real se ejecuta en `integration_test/firebase_emulador_test.dart`
+con Auth + Firestore Emulator y dos bases SQLite independientes. No se usaron
+dos dispositivos físicos ni Admin SDK.
+
+### F. Remisión mínima de una evaluación
+
+Ana remite una evaluación concreta a Luis y este acusa «Recibida».
+
+```text
+remisiones/{uuid}
+  evaluacionUuid, ninoUuid
+  emisorUid, emisorNombre
+  receptorUid, receptorNombre
+  estado: "PENDIENTE" | "RECIBIDA"
+  creadaEn, actualizadaEn
+  confirmadaEn, confirmadaPor, confirmadaPorNombre
+  ninoNombre, comunidad, fechaEvaluacion, edadMeses
+  pesoKg, tallaCm, muacCm, edema
+  clasificacion, color, observacion, lat, lng, origen
+
+receptores/{uid}
+  nombre, activo, actualizadoEn
 ```
 
-Para consultas por promotor (reglas actuales), el panel debe autenticarse con
-una cuenta autorizada. En una siguiente fase conviene una colección agregada o
-un rol de brigada en Custom Claims.
+La instantánea compartida sirve para reconocer el caso y la visita en la
+bandeja. **No** incluye documento, tutor, fecha de nacimiento, historial
+completo ni acceso a `promotores/{uid}/...`.
+
+- La remisión se guarda primero en SQLite (`sincronizada = 0`). Si no hay red,
+  sobrevive al cierre y se reintenta con el mismo UUID.
+- Solo el emisor crea. Solo el receptor asignado confirma. Los campos de
+  identidad y vínculo no se reescriben.
+- Repetir el acuse no cambia la fecha de la primera confirmación.
+- Una subida tardía de Ana no revierte `RECIBIDA`: las reglas impiden modificar
+  una remisión ya recibida y el cliente relee el estado confirmado.
+- La actualización de bandeja y ficha es manual; no hay FCM ni bandeja IPS.
+
+Reglas añadidas (`firestore.rules`):
+
+```text
+match /receptores/{uid} {
+  allow read: if request.auth != null;
+  allow create, update: if request.auth != null
+                        && request.auth.uid == uid
+                        && request.resource.data.activo == true;
+  allow delete: if false;
+}
+
+match /remisiones/{remisionId} {
+  allow read: if request.auth != null
+              && (resource.data.emisorUid == request.auth.uid
+                  || resource.data.receptorUid == request.auth.uid);
+  allow create: if request.auth != null
+                && request.resource.data.emisorUid == request.auth.uid
+                && request.resource.data.estado == 'PENDIENTE';
+  allow update: if ... // emisor solo pendiente; receptor solo el acuse
+  allow delete: if false;
+}
+```
+
+La integración real verifica lectura individual y por consulta de bandeja,
+tercera cuenta sin acceso, Luis sin acceso a la carpeta de Ana, confirmación
+repetida y subida tardía. Las reglas se probaron en emulador y **no se
+desplegaron**.
 
 ---
 
@@ -214,7 +312,8 @@ match /promotores/{uid}/{document=**} {
 }
 
 match /alertas_criticas/{alertaId} {
-  allow read: if request.auth != null;
+  allow read: if request.auth != null
+              && resource.data.promotorUid == request.auth.uid;
   allow create: if request.auth != null
                 && request.resource.data.promotorUid == request.auth.uid;
   allow update, delete: if request.auth != null
@@ -225,7 +324,9 @@ match /{document=**} { allow read, write: if false; }
 ```
 
 Con esto, extraer el APK y la configuración no permite leer los datos de otros
-promotores.
+promotores. Las reglas locales se verifican en el emulador; **el despliegue a
+producción queda fuera de esta entrega** y debe hacerse de forma explícita antes
+del piloto.
 
 ---
 

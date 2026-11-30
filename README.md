@@ -11,12 +11,12 @@ Proyecto académico — Escuela de Ingeniería de Sistemas. Metodología Scrum
 | Sprint | Entregado |
 |---|---|
 | **1** | Login local, registro de infantes/tutores, formulario antropométrico, persistencia SQLite offline e historial. |
-| **2** | Z-score Peso/Talla con tabla DEMO, semáforo (verde/amarillo/rojo), captura **opcional de GPS** (alta precisión + fallback offline) y detalle georreferenciado. |
+| **2** | Z-score Peso/Talla, semáforo (verde/amarillo/rojo), captura **opcional de GPS** (alta precisión + fallback offline) y detalle georreferenciado. |
 | **3** | **Reportes CSV/PDF** con filtros, **alertas SMS** con cola local y reintento, y **zonas en riesgo** consolidadas por ranchería. |
-| **4 (técnico, completo)** | Z **Talla/Edad** y **Peso/Edad** con tabla **DEMO (LMS)**, migración de esquema v4, reportes/UI con los índices, **PDF con TTF local** (`—`, `«»`, `¿¡`) y `historial_screen` corregido. |
+| **4 (técnico, completo)** | Z **Talla/Edad** y **Peso/Edad** con tablas **OMS oficiales (LMS)**, migración de esquema v7, reportes/UI con los índices, **PDF con TTF local** (`—`, `«»`, `¿¡`) y `historial_screen` corregido. |
 | **Sincronización (2026-11)** | **Firebase Auth + Cloud Firestore** (esquema local v5): login con correo, subida por lotes de infantes y evaluaciones, alertas ROJAS en `alertas_criticas`, tarjeta de estado y reintento automático. SQLite sigue siendo la fuente de verdad. |
 
-**Calidad actual:** `flutter test` **110/110** · `flutter analyze` **0 issues** ·
+**Calidad actual:** `flutter test` **139/139** · `flutter analyze` **0 issues** ·
 `dart format` sin cambios pendientes.
 
 ## Funcionalidades
@@ -24,16 +24,16 @@ Proyecto académico — Escuela de Ingeniería de Sistemas. Metodología Scrum
 - **Login local** (demo `promotor` / `demo123`).
 - **Registro** de infantes menores de 5 años y su tutor.
 - **Evaluación antropométrica**: peso, talla, MUAC y edema bilateral.
-- **Z-score Peso/Talla** con tabla DEMO y **semáforo** verde/amarillo/rojo.
-- **Z-scores Talla/Edad y Peso/Edad** (informativos, tabla **DEMO** LMS; no
-  clasifican el semáforo).
+- **Z-score Peso/Talla** con tabla **OMS 2006 (LMS)** y **semáforo** verde/amarillo/rojo.
+- **Z-scores Talla/Edad y Peso/Edad** (informativos, tablas **OMS 2006** LMS;
+  no clasifican el semáforo).
 - **Captura opcional de GPS** de la ranchería (lat/lng).
 - **Historial y detalle** de tamizajes.
 - **Reportes CSV**: filtros por fecha/comunidad/estado, UTF-8 con BOM, escape
   RFC 4180, guardado en el sandbox y acciones Compartir/Abrir.
 - **Reportes PDF**: encabezado con filtros aplicados, resumen por semáforo,
   casos ROJO con **Z P/T, Z T/E, Z P/E** y coordenadas; **TTF local (Roboto)**
-  que soporta `—`, `«»`, `¿¡`, tildes y ñ; pie que marca la fuente DEMO; vista
+  que soporta `—`, `«»`, `¿¡`, tildes y ñ; pie que cita la fuente OMS; vista
   previa.
 - **Alertas SMS**: cola local (`alertas_pendientes`), encolado automático al
   registrar una evaluación ROJA, envío por intent `sms:?body=` (sin `SEND_SMS`)
@@ -119,9 +119,9 @@ entrega_avance1_nutrilaguajira/
 
 ## Limitaciones conocidas (honestas)
 
-- **Talla/Edad y Peso/Edad** ya se calculan con una tabla **DEMO (LMS)**; el
-  reemplazo por la tabla OMS oficial queda como **Gate 1** (post-Sprint 4). El
-  semáforo sigue usando solo P/T, MUAC y edema.
+- **Talla/Edad y Peso/Edad** se calculan con las **tablas OMS 2006 (LMS)**.
+  Peso/Talla, Talla/Edad y Peso/Edad están integrados (esquema v7); el semáforo
+  sigue usando solo P/T, MUAC y edema, como define la regla clínica.
 - **Sincronización:** existe con **Cloud Firestore** (canal propio), pero es
   **solo de subida**: no descarga ni restaura SQLite en un teléfono nuevo, y la
   **interoperabilidad FHIR/API** con la Secretaría sigue bloqueada por los
@@ -131,8 +131,11 @@ entrega_avance1_nutrilaguajira/
   con sincronización se publicará junto con la próxima versión.
 - **SMS sin destinatario** por diseño: el brigadista elige el destinatario en su
   app de mensajes. No se usa `SEND_SMS` ni `SharedPreferences`.
-- La tabla de referencia es **DEMO** (no las tablas OMS completas); la validación
-  clínica final usará las tablas OMS y la Resolución 2465/2016 y 115/2026.
+- Las tablas de referencia son las **OMS 2006 (LMS)**. El contraste técnico con
+  la **Resolución 2465 de 2016** está documentado en
+  [`CONTRASTE_RESOLUCION_2465.md`](entrega_avance1_nutrilaguajira/CONTRASTE_RESOLUCION_2465.md):
+  cubre el déficit por P/T y MUAC, pero **no** el exceso de peso ni la
+  clasificación T/E.
 - La **validación en campo y la capacitación** se ejecutan en **2027-1** según el
   plan de trabajo.
 - El APK es **debug** (clave de debug). Para distribución real falta keystore +
@@ -142,8 +145,8 @@ entrega_avance1_nutrilaguajira/
 
 ## Aviso
 
-Prototipo académico. **No sustituye diagnóstico médico.** Las tablas de
-referencia están en modo demostración; la validación clínica final usará las
-tablas OMS completas y la Resolución 2465 de 2016 / Resolución 115 de 2026.
+Prototipo académico. **No sustituye diagnóstico médico.** El cálculo usa los
+estándares OMS 2006 en formato LMS. La aplicación normativa de la Resolución
+2465 de 2016 / Resolución 115 de 2026 debe validarse antes de uso clínico.
 
 Licencia: MIT.

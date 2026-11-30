@@ -3,14 +3,16 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/data/models/referencia_edad.dart';
 import 'package:nutrilaguajira/data/models/referencia_who.dart';
+import 'package:nutrilaguajira/services/formato_z.dart';
 import 'package:nutrilaguajira/services/nutricion_service.dart';
 import 'package:nutrilaguajira/services/referencias_edad_loader.dart';
 import 'package:nutrilaguajira/services/referencias_loader.dart';
 
 /// Pruebas del motor de cálculo.
 ///
-/// Usan el CSV real que se embarca en la app, de modo que si alguien cambia la
-/// tabla DEMO estas pruebas detectan el efecto sobre la clasificación.
+/// Usan los CSV oficiales que se embarcan en la app (WHO Child Growth
+/// Standards 2006, LMS), de modo que si alguien cambia la tabla estas pruebas
+/// detectan el efecto sobre el cálculo y la clasificación.
 void main() {
   late List<ReferenciaWho> referencias;
   late List<ReferenciaEdad> referenciasEdad;
@@ -18,9 +20,9 @@ void main() {
   late NutricionService servicioEdad;
 
   setUpAll(() {
-    final csv = File('assets/who_referencia_demo.csv').readAsStringSync();
+    final csv = File('assets/who_referencia_pt.csv').readAsStringSync();
     referencias = ReferenciasLoader.desdeCsv(csv);
-    final csvEdad = File('assets/who_edad_demo.csv').readAsStringSync();
+    final csvEdad = File('assets/who_referencia_edad.csv').readAsStringSync();
     referenciasEdad = ReferenciasEdadLoader.desdeCsv(csvEdad);
     servicio = NutricionService(referencias);
     servicioEdad = NutricionService(
@@ -29,28 +31,78 @@ void main() {
     );
   });
 
-  group('tabla de referencia DEMO', () {
-    test('carga 28 filas (14 por sexo) y valores positivos', () {
-      expect(referencias.length, 28);
-      expect(referencias.where((r) => r.sexo == 'M').length, 14);
-      expect(referencias.where((r) => r.sexo == 'F').length, 14);
-      expect(referencias.every((r) => r.de > 0), isTrue);
-      expect(referencias.every((r) => r.mediana > 0), isTrue);
+  group('tabla de referencia oficial P/T', () {
+    test('carga 484 filas (242 por sexo) con LMS válidos', () {
+      expect(referencias.length, 484);
+      expect(referencias.where((r) => r.sexo == 'M').length, 242);
+      expect(referencias.where((r) => r.sexo == 'F').length, 242);
+      expect(referencias.every((r) => r.s > 0), isTrue);
+      expect(referencias.every((r) => r.m > 0), isTrue);
+      // 131 filas de longitud (45-110 cm) + 111 de talla (65-120 cm).
+      expect(
+        referencias
+            .where((r) => r.sexo == 'M' && r.tipo == TipoReferenciaPt.longitud)
+            .length,
+        131,
+      );
+      expect(
+        referencias
+            .where((r) => r.sexo == 'M' && r.tipo == TipoReferenciaPt.talla)
+            .length,
+        111,
+      );
     });
 
-    test('interpola linealmente mediana y DE entre tallas', () {
-      // Entre 75 cm (9.20 / 0.95) y 80 cm (10.20 / 1.00) para masculino.
-      final referencia = servicio.referenciaPara(sexo: 'M', tallaCm: 77);
-      expect(referencia.mediana, closeTo(9.60, 0.0001));
-      expect(referencia.de, closeTo(0.97, 0.0001));
+    test('interpola linealmente L, M y S entre tallas', () {
+      // Entre 77 cm (M 9.8963) y 77.5 cm (M 9.9902) para masculino.
+      final referencia = servicio.referenciaPara(
+        sexo: 'M',
+        tallaCm: 77.25,
+        edadMeses: 18,
+      );
+      expect(referencia.tipo, TipoReferenciaPt.longitud);
+      expect(referencia.m, closeTo(9.94325, 1e-6));
+      expect(referencia.s, closeTo(0.083155, 1e-6));
+      expect(referencia.l, closeTo(-0.3521, 1e-6));
       expect(referencia.interpolada, isTrue);
     });
 
     test('usa el valor exacto cuando la talla coincide con una fila', () {
-      final referencia = servicio.referenciaPara(sexo: 'F', tallaCm: 80);
-      expect(referencia.mediana, closeTo(9.90, 0.0001));
-      expect(referencia.de, closeTo(1.00, 0.0001));
+      final referencia = servicio.referenciaPara(
+        sexo: 'F',
+        tallaCm: 80,
+        edadMeses: 12,
+      );
+      expect(referencia.m, closeTo(10.0891, 1e-6));
+      expect(referencia.s, closeTo(0.0894, 1e-6));
       expect(referencia.interpolada, isFalse);
+    });
+
+    test('elige longitud (<24 meses) o talla (>=24 meses) a igual talla', () {
+      // La OMS publica tablas distintas: a 85 cm la mediana cambia.
+      final longitud = servicio.referenciaPara(
+        sexo: 'M',
+        tallaCm: 85,
+        edadMeses: 23,
+      );
+      final talla = servicio.referenciaPara(
+        sexo: 'M',
+        tallaCm: 85,
+        edadMeses: 24,
+      );
+      expect(longitud.tipo, TipoReferenciaPt.longitud);
+      expect(talla.tipo, TipoReferenciaPt.talla);
+      expect(longitud.m, closeTo(11.5007, 1e-6));
+      expect(talla.m, closeTo(11.6707, 1e-6));
+    });
+  });
+
+  group('formato de Z', () {
+    test('evita el artefacto -0.00', () {
+      expect(formatearZ(-0.0041), '0.00');
+      expect(formatearZ(-1.2), '-1.20');
+      expect(formatearZ(0.3158), '0.32');
+      expect(formatearZOpcional(null), 'N/D');
     });
   });
 
@@ -64,7 +116,7 @@ void main() {
         muacCm: 13.5,
         edema: false,
       );
-      expect(resultado.zPesoTalla, closeTo(0.3158, 0.001));
+      expect(resultado.zPesoTalla, closeTo(0.0, 0.01));
       expect(resultado.zPesoTalla, greaterThanOrEqualTo(-1));
       expect(resultado.clasificacion, ClasificacionNutricional.verde);
     });
@@ -78,7 +130,7 @@ void main() {
         muacCm: 12.2,
         edema: false,
       );
-      expect(resultado.zPesoTalla, closeTo(-1.20, 0.001));
+      expect(resultado.zPesoTalla, closeTo(-1.70, 0.01));
       expect(resultado.clasificacion, ClasificacionNutricional.amarillo);
     });
 
@@ -91,7 +143,7 @@ void main() {
         muacCm: 12.0,
         edema: false,
       );
-      expect(resultado.zPesoTalla, closeTo(-2.2727, 0.001));
+      expect(resultado.zPesoTalla, closeTo(-3.64, 0.01));
       expect(resultado.clasificacion, ClasificacionNutricional.rojo);
     });
 
@@ -124,12 +176,18 @@ void main() {
   });
 
   group('bordes de clasificación', () {
+    // Tabla mínima con L=1 para forzar Z = (X - M) / (M*S) exacto.
+    final referenciasSd = <ReferenciaWho>[
+      const ReferenciaWho(sexo: 'M', tallaCm: 75, l: 1, m: 10, s: 0.1),
+    ];
+    final servicioSd = NutricionService(referenciasSd);
+
     test('Z exactamente -1 es VERDE (la regla es Z >= -1)', () {
-      // masculino 75 cm: mediana 9.20, DE 0.95 => 8.25 kg da Z = -1.00
-      final resultado = servicio.evaluar(
+      // (9 - 10) / (10 * 0.1) = -1.00
+      final resultado = servicioSd.evaluar(
         sexo: 'M',
         edadMeses: 12,
-        pesoKg: 8.25,
+        pesoKg: 9,
         tallaCm: 75,
         muacCm: 13.5,
         edema: false,
@@ -139,12 +197,12 @@ void main() {
     });
 
     test('Z exactamente -2 es AMARILLO (la regla es -2 <= Z < -1)', () {
-      // masculino 85 cm: mediana 11.30, DE 1.10 => 9.10 kg da Z = -2.00
-      final resultado = servicio.evaluar(
+      // (8 - 10) / (10 * 0.1) = -2.00
+      final resultado = servicioSd.evaluar(
         sexo: 'M',
-        edadMeses: 24,
-        pesoKg: 9.10,
-        tallaCm: 85,
+        edadMeses: 12,
+        pesoKg: 8,
+        tallaCm: 75,
         muacCm: 13.5,
         edema: false,
       );
@@ -252,13 +310,13 @@ void main() {
     });
   });
 
-  group('T/E y P/E (tabla DEMO, informativos)', () {
+  group('T/E y P/E (tablas LMS oficiales, informativos)', () {
     test('calcula T/E y P/E en la mediana (Z = 0)', () {
       final resultado = servicioEdad.evaluar(
         sexo: 'M',
         edadMeses: 12,
-        pesoKg: 9.60,
-        tallaCm: 75.70,
+        pesoKg: 9.6479,
+        tallaCm: 75.7488,
         muacCm: 13.5,
         edema: false,
       );

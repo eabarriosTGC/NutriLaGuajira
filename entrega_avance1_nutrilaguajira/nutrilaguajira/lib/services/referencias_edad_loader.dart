@@ -5,12 +5,12 @@ import 'referencias_edad_csv.dart';
 
 /// Carga la tabla de referencia por edad (LMS) desde el CSV de assets.
 ///
-/// El asset actual es **DEMO** (`who_edad_demo.csv`). Reemplazarlo por las
-/// tablas OMS oficiales (mismo formato LMS) no requiere tocar el motor.
+/// El asset (`assets/who_referencia_edad.csv`) contiene las tablas oficiales
+/// de la OMS para Talla/Edad y Peso/Edad (0 a 59 meses).
 class ReferenciasEdadLoader {
   ReferenciasEdadLoader._();
 
-  static const String rutaAsset = 'assets/who_edad_demo.csv';
+  static const String rutaAsset = 'assets/who_referencia_edad.csv';
 
   static Future<List<ReferenciaEdad>> cargarDesdeAssets() async {
     final contenido = await rootBundle.loadString(rutaAsset);

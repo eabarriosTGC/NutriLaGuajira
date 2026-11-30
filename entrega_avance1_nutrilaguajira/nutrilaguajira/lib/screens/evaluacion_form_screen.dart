@@ -130,6 +130,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
         comunidad: widget.nino.comunidad,
         lat: coordenada?.lat,
         lng: coordenada?.lng,
+        autorUid: widget.nino.autorUid,
       );
 
       final id = await AppServices.repo.insertarEvaluacion(evaluacion);
@@ -147,6 +148,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
           fechaEvaluacion: evaluacion.fecha,
           latitud: evaluacion.lat,
           longitud: evaluacion.lng,
+          autorUid: evaluacion.autorUid,
         );
       } catch (_) {
         // La alerta es best-effort; el tamizaje ya está persistido.

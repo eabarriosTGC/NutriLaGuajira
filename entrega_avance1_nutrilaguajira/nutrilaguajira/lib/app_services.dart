@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'data/db_nutrilaguajira.dart';
 import 'data/models/nino.dart';
 import 'data/repositorio.dart';
@@ -6,6 +8,9 @@ import 'services/firebase_auth_service.dart';
 import 'services/firestore_strategy.dart';
 import 'services/localizacion_service.dart';
 import 'services/nutricion_service.dart';
+import 'services/preferencias_app.dart';
+import 'services/recuperacion_historial_service.dart';
+import 'services/remision_service.dart';
 import 'services/sms_intent_strategy.dart';
 import 'services/sync_manager.dart';
 
@@ -34,6 +39,19 @@ class AppServices {
   /// Sincronización automática (conectividad + contador de pendientes).
   static late final SyncManager sync;
 
+  /// Recuperación explícita del historial propio desde Firestore hacia SQLite.
+  static late final RecuperacionHistorialService recuperacion;
+
+  /// Remisiones de evaluaciones entre cuentas (cola local + Firestore).
+  static late final RemisionService remisiones;
+
+  /// Preferencias de UI (módulo 6: alto contraste, última sincronización).
+  ///
+  /// Existe desde el arranque, antes de [init], para que `main.dart` pueda
+  /// construir el tema sin bloquear; en ese momento vive solo en memoria y
+  /// [init] la hidrata desde `SharedPreferences`.
+  static PreferenciasApp preferencias = PreferenciasApp();
+
   static bool _iniciado = false;
 
   static bool get listo => _iniciado;
@@ -41,8 +59,8 @@ class AppServices {
   static Future<void> init() async {
     if (_iniciado) return;
     repo = Repositorio();
-    // La tabla DEMO vive en SQLite: el motor se construye desde la base,
-    // de modo que reemplazarla no requiere tocar la logica.
+    // Las tablas oficiales viven en SQLite: el motor se construye desde la
+    // base, de modo que actualizarlas no requiere tocar la logica.
     final referencias = await repo.referencias();
     final referenciasEdad = await repo.referenciasEdad();
     nutricion = NutricionService(referencias, referenciasEdad: referenciasEdad);
@@ -56,6 +74,17 @@ class AppServices {
     alertas = AlertaService(repo: repo, estrategia: SmsIntentStrategy());
     firestore = FirestoreStrategy(repo: repo);
     sync = SyncManager(estrategia: firestore, repo: repo);
+    recuperacion = RecuperacionHistorialService(repo: repo);
+    remisiones = RemisionService(repo: repo);
+
+    // El modo de alto contraste se restaura al arrancar (S6.4). Si
+    // SharedPreferences no estuviera disponible, el tema queda en el valor
+    // por defecto y la app sigue funcionando offline.
+    try {
+      await preferencias.cargarAlmacen();
+    } catch (error) {
+      debugPrint('[NutriLaGuajira] Sin preferencias locales: $error');
+    }
 
     _iniciado = true;
   }
@@ -65,6 +94,10 @@ class AppServices {
     if (_iniciado) {
       await sync.detener();
     }
+    // Se libera el ValueNotifier y se deja una instancia limpia en memoria para
+    // que un siguiente [init] (pruebas, reinicios) vuelva a hidratarse.
+    preferencias.cerrar();
+    preferencias = PreferenciasApp();
     await DbNutriLaGuajira.instance.cerrar();
     _iniciado = false;
   }
@@ -92,11 +125,15 @@ class Sesion {
     usuario = resultado.usuario;
     uid = resultado.uid;
     enLinea = resultado.enLinea;
+    // Las consultas de la interfaz y las capturas nuevas quedan ligadas a la
+    // cuenta que acaba de iniciar sesión.
+    if (AppServices.listo) AppServices.repo.establecerAutor(uid);
   }
 
   static void cerrar() {
     usuario = null;
     uid = null;
     enLinea = false;
+    if (AppServices.listo) AppServices.repo.establecerAutor(null);
   }
 }

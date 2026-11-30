@@ -28,8 +28,9 @@ Guajira (Colombia).
   Peso/Edad y semáforo VERDE/AMARILLO/ROJO.
 - **SQLite es la fuente de verdad local.** Firestore es solo canal de
   sincronización y respaldo.
-- El prototipo **no sustituye diagnóstico médico**; usa tabla de referencia
-  DEMO.
+- El prototipo **no sustituye diagnóstico médico**. Usa las tablas oficiales OMS
+  2006 (LMS); la aplicación normativa de la Resolución 2465 de 2016 debe
+  validarse antes de uso clínico.
 
 Stack:
 
@@ -108,10 +109,11 @@ SyncManager actualiza el estado de la tarjeta (pendientes, en línea, última sy
 - Volver a la app (`WidgetsBindingObserver`).
 - Toque manual en la tarjeta de sincronización del Home.
 
-### SQLite (esquema v5)
+### SQLite (esquema v7)
 
 Tablas relevantes: `usuarios`, `ninos`, `evaluaciones`, `alertas_pendientes`,
-`who_referencia_demo`, `who_referencia_edad_demo`.
+`who_referencia_pt` (P/T LMS), `who_referencia_edad` (T/E y P/E LMS) y
+`who_curvas_referencia` (P3/P50/P97 para el gráfico de evolución).
 
 Columnas añadidas para sincronización:
 
@@ -161,7 +163,7 @@ El detalle completo de campos y tipos está en
 
 | Archivo | Responsabilidad |
 |---|---|
-| `lib/data/db_nutrilaguajira.dart` | Esquema SQLite, migraciones (v5), semilla DEMO, referencias CSV. |
+| `lib/data/db_nutrilaguajira.dart` | Esquema SQLite, migraciones (v7), semilla DEMO, tablas OMS. |
 | `lib/data/repositorio.dart` | Consultas: infantes, evaluaciones, reportes, pendientes, conteo y marcado de sincronizados. |
 | `lib/data/models/nino.dart` | Modelo con `uuid`, `sincronizado`, `updatedAt`. |
 | `lib/data/models/evaluacion.dart` | Modelo con `uuid`, `updatedAt`, `ninoUuid`. |
