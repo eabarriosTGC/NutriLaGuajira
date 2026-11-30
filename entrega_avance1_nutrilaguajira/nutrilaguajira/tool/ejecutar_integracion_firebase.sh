@@ -12,18 +12,35 @@
 # Ejemplo:
 #   tool/ejecutar_integracion_firebase.sh emulator-5554
 #
-# Usa el proyecto demo `demo-nutrilaguajira`, las reglas reales del repo y
-# `adb reverse` para que el dispositivo vea los emuladores en 127.0.0.1.
-# No despliega ni escribe en Firebase de producción.
+# Usa el proyecto del APK (`android/app/google-services.json`) y las reglas
+# reales del repo, con `adb reverse` para que el dispositivo vea los emuladores
+# en 127.0.0.1. No despliega ni escribe en Firebase de producción: solo habla
+# con los emuladores locales.
+#
+# El proyecto **debe** ser el del APK. En Android la app por defecto la crea
+# `google-services.json` y `Firebase.initializeApp(options: …)` la reutiliza
+# ignorando sus opciones; si el emulador usara otro proyecto (por ejemplo
+# `demo-…`), serviría dos namespaces distintos: el directorio sembrado por
+# bypass de owner quedaría en uno y las reglas del otro verían
+# `receptores/{uid}` inexistente, rechazando toda remisión.
 set -euo pipefail
 
 DISPOSITIVO="${1:-emulator-5554}"
-PROYECTO="demo-nutrilaguajira"
 PUERTO_AUTH=9099
 PUERTO_FIRESTORE=8081
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEMPORAL="$(mktemp -d)"
 trap 'rm -rf "$TEMPORAL"' EXIT
+
+PROYECTO="${FIREBASE_PROJECT:-}"
+if [[ -z "$PROYECTO" ]]; then
+  PROYECTO="$(sed -n 's/.*"project_id": *"\([^"]*\)".*/\1/p' \
+    "$RAIZ/android/app/google-services.json" | head -n 1)"
+fi
+if [[ -z "$PROYECTO" ]]; then
+  echo "No se pudo leer project_id de android/app/google-services.json." >&2
+  exit 1
+fi
 
 if ! command -v adb >/dev/null 2>&1; then
   export PATH="$HOME/Android/Sdk/platform-tools:$PATH"
@@ -51,6 +68,7 @@ cat > "$TEMPORAL/firebase.json" <<JSON
 JSON
 
 cd "$RAIZ"
+echo "Proyecto del emulador: $PROYECTO (el de android/app/google-services.json)"
 firebase emulators:exec \
   --config "$TEMPORAL/firebase.json" \
   --only auth,firestore \

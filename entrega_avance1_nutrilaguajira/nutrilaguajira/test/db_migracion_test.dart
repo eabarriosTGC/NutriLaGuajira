@@ -564,13 +564,26 @@ void main() {
     () async {
       final ruta = '${temporal.path}/nutrilaguajira_v11.db';
 
-      // 1) Base v11: remisiones ya existentes, sin la columna local del
-      // rechazo (`RECHAZADA` solo vive en SQLite).
+      // 1) Base v11 **completa** de la entrega anterior: el directorio ya tiene
+      // institución y hay remisiones de los dos estados del servidor, una de
+      // ellas con su acuse, más un borrador pendiente de envío. La columna
+      // local del rechazo (`rechazo_motivo`) todavía no existe.
       final dbV11 = await databaseFactory.openDatabase(
         ruta,
         options: OpenDatabaseOptions(
           version: 11,
           onCreate: (db, version) async {
+            await db.execute('''
+            CREATE TABLE receptores_habilitados (
+              uid TEXT PRIMARY KEY,
+              nombre TEXT NOT NULL,
+              activo INTEGER NOT NULL DEFAULT 1,
+              actualizado_en TEXT NOT NULL,
+              institucion TEXT NOT NULL DEFAULT '',
+              cargo TEXT,
+              municipio TEXT
+            )
+          ''');
             await db.execute('''
             CREATE TABLE remisiones (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -605,6 +618,15 @@ void main() {
             )
           ''');
 
+            await db.insert('receptores_habilitados', {
+              'uid': 'uid-luis',
+              'nombre': 'Luis Ipuana',
+              'activo': 1,
+              'actualizado_en': DateTime(2026, 12, 1).toIso8601String(),
+              'institucion': 'IPS Uribia — ficticia',
+              'cargo': 'Médico',
+              'municipio': 'Uribia',
+            });
             await db.insert('remisiones', {
               'uuid': 'rem-mig-v11',
               'evaluacion_uuid': 'eval-mig-v11',
@@ -622,6 +644,28 @@ void main() {
               'clasificacion': 'ROJO',
               'color': 'rojo',
               'observacion': 'pre-v12',
+            });
+            // Remisión ya acusada antes de actualizar la app: su fecha y su
+            // identidad de acuse no pueden perderse en la migración.
+            await db.insert('remisiones', {
+              'uuid': 'rem-mig-v11-recibida',
+              'evaluacion_uuid': 'eval-mig-v11-2',
+              'nino_uuid': 'nino-mig-v11',
+              'emisor_uid': 'uid-ana',
+              'receptor_uid': 'uid-luis',
+              'emisor_nombre': 'Ana',
+              'receptor_nombre': 'Luis',
+              'estado': 'RECIBIDA',
+              'creada_en': DateTime(2026, 11, 20, 9).toIso8601String(),
+              'confirmada_en': DateTime(2026, 11, 20, 10).toIso8601String(),
+              'confirmada_por': 'uid-luis',
+              'confirmada_por_nombre': 'Luis Ipuana',
+              'sincronizada': 1,
+              'nino_nombre': 'Niño Pre V12',
+              'comunidad': 'Ranchería Pre V12',
+              'fecha_evaluacion': DateTime(2026, 11, 20, 9).toIso8601String(),
+              'clasificacion': 'AMARILLO',
+              'color': 'amarillo',
             });
           },
         ),
@@ -645,15 +689,48 @@ void main() {
           .toSet();
       expect(columnas, contains('rechazo_motivo'));
 
-      // La fila existente se conserva y su motivo de rechazo queda nulo.
+      // Las dos filas existentes se conservan; el motivo de rechazo queda nulo
+      // y el acuse sobrevive intacto (S5.3).
       final emitidas = await repo.remisionesEmitidas('uid-ana');
-      expect(emitidas, hasLength(1));
-      final remision = emitidas.single;
-      expect(remision.uuid, 'rem-mig-v11');
-      expect(remision.ninoNombre, 'Niño Pre V12');
-      expect(remision.estado, EstadoRemision.pendiente);
-      expect(remision.rechazoMotivo, isNull);
-      expect(await repo.remisionesPendientesEnvio('uid-ana'), hasLength(1));
+      expect(emitidas, hasLength(2));
+      final porUuid = <String, Remision>{
+        for (final remision in emitidas) remision.uuid: remision,
+      };
+      final pendiente = porUuid['rem-mig-v11']!;
+      expect(pendiente.ninoNombre, 'Niño Pre V12');
+      expect(pendiente.estado, EstadoRemision.pendiente);
+      expect(pendiente.rechazoMotivo, isNull);
+      expect(pendiente.sincronizada, isFalse);
+
+      final recibida = porUuid['rem-mig-v11-recibida']!;
+      expect(recibida.estado, EstadoRemision.recibida);
+      expect(recibida.recibida, isTrue);
+      expect(recibida.confirmadaPor, 'uid-luis');
+      expect(recibida.confirmadaPorNombre, 'Luis Ipuana');
+      expect(recibida.confirmadaEn, DateTime(2026, 11, 20, 10));
+      expect(recibida.clasificacion, 'AMARILLO');
+      expect(recibida.rechazoMotivo, isNull);
+
+      // El borrador sigue en la cola de envío y el acuse no, porque ya estaba
+      // confirmado en el servidor.
+      final enCola = await repo.remisionesPendientesEnvio('uid-ana');
+      expect(enCola, hasLength(1));
+      expect(enCola.single.uuid, 'rem-mig-v11');
+      final bandejaLuis = await repo.remisionesRecibidas('uid-luis');
+      expect(bandejaLuis, hasLength(2));
+      final bandejaAcusada = bandejaLuis.firstWhere(
+        (remision) => remision.uuid == 'rem-mig-v11-recibida',
+      );
+      expect(bandejaAcusada.recibida, isTrue);
+      expect(bandejaAcusada.confirmadaEn, DateTime(2026, 11, 20, 10));
+
+      // El directorio v11 se conserva con institución, municipio y cargo.
+      final receptores = await repo.listarReceptores();
+      expect(receptores, hasLength(1));
+      expect(receptores.single.uid, 'uid-luis');
+      expect(receptores.single.institucion, 'IPS Uribia — ficticia');
+      expect(receptores.single.municipio, 'Uribia');
+      expect(receptores.single.cargo, 'Médico');
     },
   );
 }

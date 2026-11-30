@@ -15,7 +15,13 @@
 // Los UID los genera el emulador de Firebase Auth, no este script.
 //
 // Uso (con el emulador ya corriendo):
-//   firebase emulators:start --only auth,firestore --project demo-nutrilaguajira
+//   firebase emulators:start --only auth,firestore --project nutrilaguajira
+//
+//   El proyecto debe ser el del APK (`android/app/google-services.json`): en
+//   Android la app por defecto la crea ese archivo y `Firebase.initializeApp`
+//   la reutiliza ignorando sus opciones, así que el emulador tiene que servir
+//   ese mismo proyecto o el directorio sembrado queda en otro namespace y las
+//   reglas ven `receptores/{uid}` inexistente.
 //
 //   # 1) Crear las cuentas en Auth Emulator y anotar el "localId" de cada una.
 //   #    (También se pueden crear desde la UI del emulador en
@@ -43,7 +49,7 @@
 //   RECEPTOR_UIDS=<uid>,<uid>[,<uid>]
 //   RECEPTORES_DESHABILITADOS=<uid>
 //   EMULATOR_HOST=127.0.0.1        (host del emulador de Firestore)
-//   EMULATOR_PROJECT=demo-nutrilaguajira
+//   EMULATOR_PROJECT=nutrilaguajira
 //
 // El bypass de owner es la cabecera `Authorization: Bearer owner`, que el
 // emulador acepta sin evaluar `firestore.rules`. Así se siembra la allowlist
@@ -57,7 +63,9 @@ import 'dart:io';
 /// arnés de integración y `tool/ejecutar_integracion_firebase.sh`).
 const int _puertoFirestore = 8081;
 
-const String _proyectoPorDefecto = 'demo-nutrilaguajira';
+/// Proyecto del emulador: el mismo que usa el APK
+/// (`android/app/google-services.json`) y `tool/ejecutar_integracion_firebase.sh`.
+const String _proyectoPorDefecto = 'nutrilaguajira';
 
 /// Perfiles ficticios. El orden define qué perfil recibe cada UID habilitado.
 const List<Map<String, String>> _perfilesHabilitados = [
@@ -276,9 +284,17 @@ class _Sembrador {
     final HttpClientResponse respuesta;
     try {
       final peticion = await _cliente.patchUrl(url);
-      peticion.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      peticion.headers.contentType = ContentType(
+        'application',
+        'json',
+        charset: 'utf-8',
+      );
       peticion.headers.set(HttpHeaders.authorizationHeader, 'Bearer owner');
-      peticion.write(jsonEncode(<String, Object?>{'fields': _campos(campos)}));
+      // `write()` codifica con latin1 y los perfiles ficticios usan guiones
+      // largos («—»): se envían bytes UTF-8 explícitos.
+      peticion.add(
+        utf8.encode(jsonEncode(<String, Object?>{'fields': _campos(campos)})),
+      );
       respuesta = await peticion.close();
     } on SocketException catch (error) {
       throw _ErrorSembrado('No se pudo conectar con el emulador: $error');
