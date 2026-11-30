@@ -39,6 +39,68 @@ service cloud.firestore {
                             && resource.data.promotorUid == request.auth.uid;
     }
 
+    // Receptores mínimos habilitados. Cada cuenta se habilita a sí misma; el
+    // resto de usuarios autenticados solo puede leer nombre/estado para elegir
+    // un destinatario. No es un directorio institucional completo.
+    match /receptores/{uid} {
+      allow read: if autenticado();
+      allow create, update: if autenticado()
+                            && request.auth.uid == uid
+                            && request.resource.data.activo == true;
+      allow delete: if false;
+    }
+
+    // Remisión de una evaluación concreta. Ana (emisora) crea y lee su
+    // remisión; Luis (receptor) solo lee la asignada y puede confirmarla.
+    // Los campos de identidad y vínculo no se pueden reescribir.
+    match /remisiones/{remisionId} {
+      allow read: if autenticado()
+                  && (resource.data.emisorUid == request.auth.uid
+                      || resource.data.receptorUid == request.auth.uid);
+
+      allow create: if autenticado()
+                    && request.resource.data.emisorUid == request.auth.uid
+                    && request.resource.data.receptorUid is string
+                    && request.resource.data.receptorUid != request.auth.uid
+                    && request.resource.data.evaluacionUuid is string
+                    && request.resource.data.ninoUuid is string
+                    && request.resource.data.estado == 'PENDIENTE';
+
+      allow update: if autenticado() && (
+        // La emisora solo puede refrescar una remisión que siga pendiente y
+        // sin cambiar identidad, vínculo ni estado. Nunca puede borrar un acuse.
+        (resource.data.emisorUid == request.auth.uid
+         && resource.data.estado == 'PENDIENTE'
+         && request.resource.data.emisorUid == resource.data.emisorUid
+         && request.resource.data.receptorUid == resource.data.receptorUid
+         && request.resource.data.evaluacionUuid == resource.data.evaluacionUuid
+         && request.resource.data.ninoUuid == resource.data.ninoUuid
+         && request.resource.data.estado == 'PENDIENTE'
+         && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['actualizadaEn']))
+        ||
+        // Solo el receptor asignado confirma; únicamente cambia el acuse.
+        (resource.data.receptorUid == request.auth.uid
+         && resource.data.estado == 'PENDIENTE'
+         && request.resource.data.estado == 'RECIBIDA'
+         && request.resource.data.confirmadaPor == request.auth.uid
+         && request.resource.data.emisorUid == resource.data.emisorUid
+         && request.resource.data.receptorUid == resource.data.receptorUid
+         && request.resource.data.evaluacionUuid == resource.data.evaluacionUuid
+         && request.resource.data.ninoUuid == resource.data.ninoUuid
+         && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly([
+                'estado',
+                'confirmadaPor',
+                'confirmadaPorNombre',
+                'confirmadaEn',
+                'actualizadaEn'
+              ]))
+      );
+
+      allow delete: if false;
+    }
+
     // Todo lo demás queda cerrado por defecto.
     match /{document=**} {
       allow read, write: if false;

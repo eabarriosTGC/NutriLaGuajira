@@ -27,7 +27,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 9;
+  static const int versionEsquema = 10;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -37,6 +37,8 @@ class DbNutriLaGuajira {
   static const String tablaAlertas = 'alertas_pendientes';
   static const String tablaCurvasReferencia = 'who_curvas_referencia';
   static const String tablaEstadoSync = 'estado_sincronizacion';
+  static const String tablaRemisiones = 'remisiones';
+  static const String tablaReceptores = 'receptores_habilitados';
 
   Database? _db;
   final List<Database> _conexionesAnteriores = [];
@@ -126,6 +128,10 @@ class DbNutriLaGuajira {
   /// v8 -> v9: agrega `origen` a `ninos` y `evaluaciones` para conservar la
   /// procedencia de los documentos recuperados desde Firestore. Las filas
   /// existentes quedan en `NULL`; la app las trata como origen desconocido.
+  ///
+  /// v9 -> v10: agrega `remisiones` (remisión de una evaluación con emisor,
+  /// receptor y confirmador separados) y una caché local de receptores
+  /// habilitados. No altera niños, evaluaciones ni alertas.
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await db.execute('ALTER TABLE $tablaEvaluaciones ADD COLUMN lat REAL');
@@ -294,6 +300,13 @@ class DbNutriLaGuajira {
         );
       }
     }
+    if (oldVersion < 10) {
+      await db.execute(_crearTablaRemisiones);
+      await db.execute(_crearIndiceRemisionEvaluacion);
+      await db.execute(_crearIndiceRemisionEmisor);
+      await db.execute(_crearIndiceRemisionReceptor);
+      await db.execute(_crearTablaReceptores);
+    }
   }
 
   /// DDL de `alertas_pendientes`, compartido por `onCreate` y `onUpgrade`.
@@ -325,6 +338,63 @@ class DbNutriLaGuajira {
       autor_uid TEXT PRIMARY KEY,
       ultima_subida_confirmada TEXT,
       updated_at TEXT NOT NULL
+    )
+  ''';
+
+  /// DDL de las remisiones mínimas de evaluaciones entre cuentas.
+  static const String _crearTablaRemisiones =
+      '''
+    CREATE TABLE $tablaRemisiones (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uuid TEXT NOT NULL UNIQUE,
+      evaluacion_uuid TEXT NOT NULL,
+      nino_uuid TEXT NOT NULL,
+      emisor_uid TEXT NOT NULL,
+      receptor_uid TEXT NOT NULL,
+      emisor_nombre TEXT,
+      receptor_nombre TEXT,
+      estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+      creada_en TEXT NOT NULL,
+      confirmada_en TEXT,
+      confirmada_por TEXT,
+      confirmada_por_nombre TEXT,
+      sincronizada INTEGER NOT NULL DEFAULT 0,
+      actualizada_en TEXT,
+      nino_nombre TEXT NOT NULL,
+      comunidad TEXT NOT NULL,
+      fecha_evaluacion TEXT NOT NULL,
+      edad_meses INTEGER,
+      peso_kg REAL,
+      talla_cm REAL,
+      muac_cm REAL,
+      edema INTEGER,
+      clasificacion TEXT,
+      color TEXT,
+      observacion TEXT,
+      lat REAL,
+      lng REAL,
+      origen TEXT
+    )
+  ''';
+
+  static const String _crearIndiceRemisionEvaluacion =
+      'CREATE INDEX idx_remision_evaluacion ON $tablaRemisiones '
+      '(evaluacion_uuid)';
+  static const String _crearIndiceRemisionEmisor =
+      'CREATE INDEX idx_remision_emisor ON $tablaRemisiones '
+      '(emisor_uid, sincronizada)';
+  static const String _crearIndiceRemisionReceptor =
+      'CREATE INDEX idx_remision_receptor ON $tablaRemisiones '
+      '(receptor_uid, estado)';
+
+  /// Caché local de receptores habilitados para funcionar sin red.
+  static const String _crearTablaReceptores =
+      '''
+    CREATE TABLE $tablaReceptores (
+      uid TEXT PRIMARY KEY,
+      nombre TEXT NOT NULL,
+      activo INTEGER NOT NULL DEFAULT 1,
+      actualizado_en TEXT NOT NULL
     )
   ''';
 
@@ -811,6 +881,11 @@ class DbNutriLaGuajira {
       _crearTablaCurvasReferencia,
       _crearIndiceCurvaLookup,
       _crearTablaEstadoSync,
+      _crearTablaRemisiones,
+      _crearIndiceRemisionEvaluacion,
+      _crearIndiceRemisionEmisor,
+      _crearIndiceRemisionReceptor,
+      _crearTablaReceptores,
     ];
 
     for (final sentencia in batch) {

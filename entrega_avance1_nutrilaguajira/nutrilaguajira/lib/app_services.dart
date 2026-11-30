@@ -10,6 +10,7 @@ import 'services/localizacion_service.dart';
 import 'services/nutricion_service.dart';
 import 'services/preferencias_app.dart';
 import 'services/recuperacion_historial_service.dart';
+import 'services/remision_service.dart';
 import 'services/sms_intent_strategy.dart';
 import 'services/sync_manager.dart';
 
@@ -41,6 +42,9 @@ class AppServices {
   /// Recuperación explícita del historial propio desde Firestore hacia SQLite.
   static late final RecuperacionHistorialService recuperacion;
 
+  /// Remisiones de evaluaciones entre cuentas (cola local + Firestore).
+  static late final RemisionService remisiones;
+
   /// Preferencias de UI (módulo 6: alto contraste, última sincronización).
   ///
   /// Existe desde el arranque, antes de [init], para que `main.dart` pueda
@@ -71,6 +75,7 @@ class AppServices {
     firestore = FirestoreStrategy(repo: repo);
     sync = SyncManager(estrategia: firestore, repo: repo);
     recuperacion = RecuperacionHistorialService(repo: repo);
+    remisiones = RemisionService(repo: repo);
 
     // El modo de alto contraste se restaura al arrancar (S6.4). Si
     // SharedPreferences no estuviera disponible, el tema queda en el valor

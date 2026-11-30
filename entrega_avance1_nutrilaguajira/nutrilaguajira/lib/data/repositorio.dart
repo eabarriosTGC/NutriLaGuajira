@@ -8,6 +8,7 @@ import 'models/evaluacion_reporte.dart';
 import 'models/nino.dart';
 import 'models/referencia_edad.dart';
 import 'models/referencia_who.dart';
+import 'models/remision.dart';
 import 'models/resumen_zona.dart';
 import '../services/uuid_local.dart';
 
@@ -830,6 +831,221 @@ class Repositorio {
       ORDER BY rojos DESC, amarillos DESC, total DESC
     ''', argumentos.isEmpty ? null : argumentos);
     return filas.map(ResumenZona.fromMap).toList();
+  }
+
+  // ----------------------------------------------------------------- remisiones
+  Future<int> insertarRemision(Remision remision) async {
+    final base = await _base;
+    return base.insert(
+      DbNutriLaGuajira.tablaRemisiones,
+      <String, Object?>{...remision.toMap()}..remove('id'),
+    );
+  }
+
+  Future<int> actualizarRemision(Remision remision) async {
+    final base = await _base;
+    final datos = <String, Object?>{...remision.toMap()}..remove('id');
+    if (remision.id != null) {
+      return base.update(
+        DbNutriLaGuajira.tablaRemisiones,
+        datos,
+        where: 'id = ?',
+        whereArgs: [remision.id],
+      );
+    }
+    return base.update(
+      DbNutriLaGuajira.tablaRemisiones,
+      datos,
+      where: 'uuid = ?',
+      whereArgs: [remision.uuid],
+    );
+  }
+
+  Future<Remision?> remisionPorUuid(String uuid) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaRemisiones,
+      where: 'uuid = ?',
+      whereArgs: [uuid],
+      limit: 1,
+    );
+    if (filas.isEmpty) return null;
+    return Remision.fromMap(filas.first);
+  }
+
+  Future<List<Remision>> remisionesPorEvaluacion(String evaluacionUuid) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaRemisiones,
+      where: 'evaluacion_uuid = ?',
+      whereArgs: [evaluacionUuid],
+      orderBy: 'creada_en DESC',
+    );
+    return filas.map(Remision.fromMap).toList();
+  }
+
+  Future<List<Remision>> remisionesPorNino(
+    String ninoUuid, {
+    String? emisorUid,
+  }) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaRemisiones,
+      where: emisorUid == null
+          ? 'nino_uuid = ?'
+          : 'nino_uuid = ? AND emisor_uid = ?',
+      whereArgs: emisorUid == null ? [ninoUuid] : [ninoUuid, emisorUid],
+      orderBy: 'creada_en DESC',
+    );
+    return filas.map(Remision.fromMap).toList();
+  }
+
+  Future<List<Remision>> remisionesEmitidas(String emisorUid) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaRemisiones,
+      where: 'emisor_uid = ?',
+      whereArgs: [emisorUid],
+      orderBy: 'creada_en DESC',
+    );
+    return filas.map(Remision.fromMap).toList();
+  }
+
+  Future<List<Remision>> remisionesRecibidas(String receptorUid) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaRemisiones,
+      where: 'receptor_uid = ?',
+      whereArgs: [receptorUid],
+      orderBy: 'creada_en DESC',
+    );
+    return filas.map(Remision.fromMap).toList();
+  }
+
+  Future<List<Remision>> remisionesPendientesEnvio(String emisorUid) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaRemisiones,
+      where: 'emisor_uid = ? AND sincronizada = 0',
+      whereArgs: [emisorUid],
+      orderBy: 'creada_en ASC',
+    );
+    return filas.map(Remision.fromMap).toList();
+  }
+
+  Future<List<Remision>> remisionesPendientesConfirmacion(
+    String receptorUid,
+  ) async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaRemisiones,
+      where: 'receptor_uid = ? AND estado = ? AND sincronizada = 0',
+      whereArgs: [receptorUid, EstadoRemision.recibida.clave],
+      orderBy: 'confirmada_en ASC',
+    );
+    return filas.map(Remision.fromMap).toList();
+  }
+
+  /// Aplica una remisión confirmada por Firestore sin retroceder un acuse local.
+  ///
+  /// Si el remoto sigue PENDIENTE pero el local ya está RECIBIDA (acuse
+  /// offline), se conserva el local. Si ambos están RECIBIDOS, se conserva la
+  /// primera fecha de confirmación.
+  Future<Remision> aplicarRemisionRemota(Remision remota) async {
+    final local = await remisionPorUuid(remota.uuid);
+    if (local == null) {
+      final insertada = remota.copyWith(sincronizada: true);
+      await insertarRemision(insertada);
+      return insertada;
+    }
+
+    var estado = local.estado;
+    DateTime? confirmadaEn = local.confirmadaEn;
+    String? confirmadaPor = local.confirmadaPor;
+    String? confirmadaPorNombre = local.confirmadaPorNombre;
+    var sincronizada = local.sincronizada;
+
+    if (remota.estado == EstadoRemision.recibida) {
+      if (local.estado == EstadoRemision.pendiente) {
+        estado = EstadoRemision.recibida;
+        confirmadaEn = remota.confirmadaEn;
+        confirmadaPor = remota.confirmadaPor;
+        confirmadaPorNombre = remota.confirmadaPorNombre;
+      } else {
+        final remotaFecha = remota.confirmadaEn;
+        if (confirmadaEn == null ||
+            (remotaFecha != null && remotaFecha.isBefore(confirmadaEn))) {
+          confirmadaEn = remotaFecha;
+          confirmadaPor = remota.confirmadaPor ?? confirmadaPor;
+          confirmadaPorNombre =
+              remota.confirmadaPorNombre ?? confirmadaPorNombre;
+        }
+      }
+      sincronizada = true;
+    } else if (local.estado == EstadoRemision.pendiente) {
+      // Ambos pendientes: el remoto es la versión confirmada por el servidor.
+      sincronizada = true;
+    }
+
+    final fusionada = remota.copyWith(
+      id: local.id,
+      estado: estado,
+      confirmadaEn: confirmadaEn,
+      confirmadaPor: confirmadaPor,
+      confirmadaPorNombre: confirmadaPorNombre,
+      sincronizada: sincronizada,
+      actualizadaEn: remota.actualizadaEn ?? local.actualizadaEn,
+    );
+    await actualizarRemision(fusionada);
+    return fusionada;
+  }
+
+  /// Confirma localmente la recepción. No cambia una confirmación previa.
+  Future<Remision> confirmarRemisionLocal({
+    required String uuid,
+    required String receptorUid,
+    required String receptorNombre,
+    required DateTime momento,
+  }) async {
+    final local = await remisionPorUuid(uuid);
+    if (local == null) {
+      throw StateError('La remisión no existe en este dispositivo.');
+    }
+    if (local.receptorUid != receptorUid) {
+      throw StateError('La remisión no está asignada a esta cuenta.');
+    }
+    if (local.estado == EstadoRemision.recibida) return local;
+
+    final confirmada = local.copyWith(
+      estado: EstadoRemision.recibida,
+      confirmadaEn: momento,
+      confirmadaPor: receptorUid,
+      confirmadaPorNombre: receptorNombre,
+      sincronizada: false,
+      actualizadaEn: momento,
+    );
+    await actualizarRemision(confirmada);
+    return confirmada;
+  }
+
+  Future<void> guardarReceptores(List<ReceptorHabilitado> receptores) async {
+    final base = await _base;
+    await base.transaction((txn) async {
+      await txn.delete(DbNutriLaGuajira.tablaReceptores);
+      for (final receptor in receptores) {
+        await txn.insert(DbNutriLaGuajira.tablaReceptores, receptor.toMap());
+      }
+    });
+  }
+
+  Future<List<ReceptorHabilitado>> listarReceptores() async {
+    final base = await _base;
+    final filas = await base.query(
+      DbNutriLaGuajira.tablaReceptores,
+      where: 'activo = 1',
+      orderBy: 'nombre COLLATE NOCASE ASC',
+    );
+    return filas.map(ReceptorHabilitado.fromMap).toList();
   }
 
   // ----------------------------------------------------------------- alertas

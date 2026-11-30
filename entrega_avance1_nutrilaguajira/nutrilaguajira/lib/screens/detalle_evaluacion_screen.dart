@@ -5,8 +5,10 @@ import '../data/models/evaluacion.dart';
 import '../data/repositorio.dart';
 import '../services/fechas.dart';
 import '../services/nutricion_service.dart';
+import '../services/remision_service.dart';
 import '../theme/semaforo.dart';
 import '../widgets/componentes.dart';
+import '../widgets/remisiones_widgets.dart';
 import '../widgets/semaforo_pictograma.dart';
 import 'nino_detalle_screen.dart';
 import '../services/formato_z.dart';
@@ -17,12 +19,16 @@ class DetalleEvaluacionScreen extends StatelessWidget {
     super.key,
     required this.evaluacion,
     this.repo,
+    this.remisiones,
   });
 
   final Evaluacion evaluacion;
 
   /// Inyectable para pruebas; por defecto usa el repositorio de la app.
   final Repositorio? repo;
+
+  /// Inyectable para pruebas; por defecto usa el servicio de la app.
+  final RemisionService? remisiones;
 
   /// Abre la ficha del niño dueño de esta evaluación.
   ///
@@ -185,6 +191,12 @@ class DetalleEvaluacionScreen extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
+            const SizedBox(height: 14),
+            RemisionEvaluacionCard(
+              evaluacion: evaluacion,
+              repo: repo,
+              servicio: remisiones,
             ),
             const SizedBox(height: 14),
             Card(

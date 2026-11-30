@@ -4,10 +4,13 @@ import '../app_services.dart';
 import '../data/models/alerta_pendiente.dart';
 import '../data/models/evaluacion.dart';
 import '../data/models/nino.dart';
+import '../data/models/remision.dart';
 import '../data/repositorio.dart';
+import '../services/remision_service.dart';
 import '../widgets/componentes.dart';
 import '../widgets/linea_tiempo_nino.dart';
 import '../widgets/progreso_nutricional.dart';
+import '../widgets/remisiones_widgets.dart';
 import 'evolucion_nino_screen.dart';
 
 /// Ficha del niño: cabecera con los datos básicos y los tres bloques que
@@ -16,12 +19,20 @@ import 'evolucion_nino_screen.dart';
 /// Toda la información sale de SQLite (SC.2): `historial(ninoId:)`,
 /// `alertasPorInfante` y `ninoPorId` para refrescar la cabecera.
 class NinoDetalleScreen extends StatefulWidget {
-  const NinoDetalleScreen({super.key, required this.nino, this.repo});
+  const NinoDetalleScreen({
+    super.key,
+    required this.nino,
+    this.repo,
+    this.remisiones,
+  });
 
   final Nino nino;
 
   /// Inyectable para pruebas; por defecto usa el repositorio de la app.
   final Repositorio? repo;
+
+  /// Inyectable para pruebas; por defecto usa el servicio de la app.
+  final RemisionService? remisiones;
 
   @override
   State<NinoDetalleScreen> createState() => _NinoDetalleScreenState();
@@ -30,6 +41,9 @@ class NinoDetalleScreen extends StatefulWidget {
 class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
   late final Repositorio _repo = widget.repo ?? AppServices.repo;
   late Future<_DatosFicha> _futuro;
+
+  RemisionService? get _servicio =>
+      widget.remisiones ?? (AppServices.listo ? AppServices.remisiones : null);
 
   @override
   void initState() {
@@ -45,11 +59,31 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
     final evaluaciones = await _repo.historial(ninoId: id);
     final alertas = await _repo.alertasPorInfante(id);
     final actualizado = await _repo.ninoPorId(id);
+    final nino = actualizado ?? widget.nino;
+    final remisiones = (nino.autorUid != null && nino.uuid != null)
+        ? await _repo.remisionesPorNino(nino.uuid!, emisorUid: nino.autorUid)
+        : const <Remision>[];
     return _DatosFicha(
-      nino: actualizado ?? widget.nino,
+      nino: nino,
       evaluaciones: evaluaciones,
       alertas: alertas,
+      remisiones: remisiones,
     );
+  }
+
+  Future<void> _actualizarRemisiones() async {
+    final nino = widget.nino;
+    final servicio = _servicio;
+    final uid = Sesion.uid;
+    if (servicio != null && uid != null && nino.autorUid == uid) {
+      final resultado = await servicio.actualizarEmitidas(uid);
+      if (mounted && resultado.detalle.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(resultado.detalle)));
+      }
+    }
+    if (!mounted) return;
+    setState(() => _futuro = _cargar());
   }
 
   void _abrirEvolucion(Nino nino) {
@@ -88,6 +122,13 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
                       ? null
                       : evaluaciones.first,
                 ),
+                if (datos.remisiones.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  RemisionesDelNinoCard(
+                    remisiones: datos.remisiones,
+                    onActualizar: _actualizarRemisiones,
+                  ),
+                ],
                 const SizedBox(height: 16),
                 if (evaluaciones.isEmpty)
                   PanelVacio(
@@ -131,11 +172,13 @@ class _DatosFicha {
     required this.nino,
     required this.evaluaciones,
     required this.alertas,
+    required this.remisiones,
   });
 
   final Nino nino;
   final List<Evaluacion> evaluaciones;
   final List<AlertaPendiente> alertas;
+  final List<Remision> remisiones;
 }
 
 /// Cabecera con nombre, edad, comunidad, sexo y el último estado del semáforo.

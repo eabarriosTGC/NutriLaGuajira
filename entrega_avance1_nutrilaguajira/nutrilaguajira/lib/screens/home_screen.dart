@@ -15,6 +15,7 @@ import 'configuracion_screen.dart';
 import 'historial_screen.dart';
 import 'login_screen.dart';
 import 'mapa_riesgo_screen.dart';
+import 'remisiones_screen.dart';
 import 'reportes_screen.dart';
 import 'zonas_riesgo_screen.dart';
 
@@ -231,6 +232,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     descripcion:
                         'Cola de alertas de desnutrición aguda para enviar',
                     onTap: () => _abrir(const AlertasScreen()),
+                  ),
+                  const SizedBox(height: 14),
+                  BotonMenu(
+                    icono: Icons.inbox_outlined,
+                    titulo: 'Bandeja de remisiones',
+                    descripcion:
+                        'Remisiones recibidas y emitidas entre cuentas',
+                    onTap: () => _abrir(const RemisionesScreen()),
                   ),
                   const SizedBox(height: 14),
                   BotonMenu(
