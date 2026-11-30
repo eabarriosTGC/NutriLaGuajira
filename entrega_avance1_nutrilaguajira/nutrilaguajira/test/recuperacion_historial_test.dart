@@ -400,7 +400,7 @@ void main() {
   );
 
   test(
-    'F. una página de caché no se presenta como lectura confirmada',
+    'F. una página de caché se rechaza y no se presenta como confirmada',
     () async {
       final nino = _ninoRemoto();
       final lector = _LectorFalso(
@@ -412,10 +412,10 @@ void main() {
 
       final resultado = await servicio.recuperar(autorUid: 'uid-ana');
 
-      expect(resultado.exito, isTrue);
+      expect(resultado.exito, isFalse);
       expect(resultado.desdeServidor, isFalse);
-      expect(resultado.detalle, contains('no fue confirmada'));
-      expect(await repo.listarNinos(), hasLength(1));
+      expect(resultado.detalle, contains('caché'));
+      expect(await repo.listarNinos(), isEmpty);
     },
   );
 

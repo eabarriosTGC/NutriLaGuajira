@@ -6,6 +6,10 @@ import '../data/repositorio.dart';
 import 'firebase_auth_service.dart';
 
 /// Origen de una página leída desde Firestore.
+///
+/// La recuperación real solo admite [servidor]. [cache] existe para que un
+/// lector inyectado pueda exponer una lectura no confirmada y el servicio la
+/// rechace sin escribir en SQLite.
 enum OrigenLecturaRemota { servidor, cache }
 
 /// Documento remoto mínimo: id estable del documento + campos.
@@ -83,6 +87,12 @@ class FirestoreLectorHistorial implements LectorHistorialNube {
     final snapshot = await consulta.get(
       const GetOptions(source: Source.server),
     );
+    if (snapshot.metadata.isFromCache) {
+      throw StateError(
+        'Firestore devolvió una lectura desde caché. La recuperación exige '
+        'confirmación del servidor.',
+      );
+    }
     final documentos = snapshot.docs
         .map((doc) => DocumentoHistorialRemoto(id: doc.id, datos: doc.data()))
         .toList(growable: false);
@@ -282,6 +292,12 @@ class RecuperacionHistorialService {
         cursor: cursor,
       );
       _contarOrigen(pagina, alLeerServidor, alLeerCache);
+      if (pagina.origen == OrigenLecturaRemota.cache) {
+        throw StateError(
+          'La recuperación no admite páginas desde caché: se exige una '
+          'lectura confirmada por el servidor.',
+        );
+      }
       final ninos = <Nino>[];
       for (final documento in pagina.documentos) {
         final parseado = _ninoDesdeDocumento(
@@ -322,6 +338,12 @@ class RecuperacionHistorialService {
         cursor: cursor,
       );
       _contarOrigen(pagina, alLeerServidor, alLeerCache);
+      if (pagina.origen == OrigenLecturaRemota.cache) {
+        throw StateError(
+          'La recuperación no admite páginas desde caché: se exige una '
+          'lectura confirmada por el servidor.',
+        );
+      }
       final evaluaciones = <Evaluacion>[];
       for (final documento in pagina.documentos) {
         final parseado = _evaluacionDesdeDocumento(

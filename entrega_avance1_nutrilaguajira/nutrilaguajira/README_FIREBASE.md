@@ -231,8 +231,9 @@ Firebase. Lee únicamente `promotores/{uid}/ninos` y
   fichas heredadas no se tocan.
 - Una evaluación sin `ninoUuid` o un documento incompleto se informa como
   “requiere revisión” y no se inserta.
-- La pantalla distingue lectura confirmada por servidor, resultado parcial y
-  caché, y no muestra el resultado de la cuenta anterior si cambió la sesión.
+- La pantalla distingue lectura confirmada por servidor y resultado parcial. La
+  ruta real usa `Source.server`; una página de caché se rechaza y no se importa,
+  y no se muestra el resultado de la cuenta anterior si cambió la sesión.
 
 La integración real se ejecuta en `integration_test/firebase_emulador_test.dart`
 con Auth + Firestore Emulator y dos bases SQLite independientes. No se usaron

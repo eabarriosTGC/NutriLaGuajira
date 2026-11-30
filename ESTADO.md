@@ -314,16 +314,16 @@ sigue siendo local.
 | Registros ausentes en remoto | No se borran. Las fichas heredadas y los registros locales que no aparecen en la respuesta permanecen intactos. |
 | Documento incompleto | Una evaluación sin `ninoUuid` o con campos obligatorios inválidos no se inserta; se informa en “requieren revisión”. |
 | Interrupción | Cada página confirmada queda consistente. Un fallo posterior devuelve resultado parcial y “Reintentar” completa lo que falte sin duplicar. |
-| Servidor/caché | El resultado distingue lectura confirmada por servidor, parcial y página de caché (`desdeServidor = false`). |
+| Servidor/caché | La ruta real usa `Source.server`. Una página marcada como caché se rechaza explícitamente, no se escribe en SQLite y no se presenta como confirmada; `desdeServidor = false` queda para resultados parciales o pruebas con lector inyectado. |
 | Cambio de sesión | El servicio captura el UID al inicio y se detiene si cambia. La pantalla no muestra el resultado de Ana si la sesión ya es de Luis. |
 | Segunda recuperación | Actualiza filas sincronizadas con novedades remotas, inserta las nuevas y omite duplicados por UUID. |
 
 **Límites conocidos:** la recuperación no descarga alertas críticas, no resuelve
-asignación entre brigadas, no incluye FCM ni bandeja IPS. No hay una pantalla de
-revisión/asignación de fichas heredadas. La lectura de caché se informa, pero el
-flujo normal exige servidor. La integración simuló dos instalaciones con **dos
-bases SQLite independientes en un solo emulador Android**; no se usaron dos
-dispositivos físicos.
+asignación entre brigadas, no incluye FCM ni bandeja IPS. La recuperación exige
+lectura confirmada por servidor: una página de caché se rechaza y no reemplaza
+datos locales. No hay una pantalla de revisión/asignación de fichas heredadas.
+La integración simuló dos instalaciones con **dos bases SQLite independientes en
+un solo emulador Android**; no se usaron dos dispositivos físicos.
 
 
 > ⚠️ **Privacidad:** con cuenta institucional se envían datos de menores

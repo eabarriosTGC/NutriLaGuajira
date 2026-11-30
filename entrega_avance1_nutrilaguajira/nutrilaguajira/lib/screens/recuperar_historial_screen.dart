@@ -246,7 +246,7 @@ class _RecuperarHistorialScreenState extends State<RecuperarHistorialScreen> {
                         etiqueta: 'Lectura',
                         valor: resultado.desdeServidor
                             ? 'Confirmada por el servidor'
-                            : 'No confirmada (caché o parcial)',
+                            : 'No confirmada por el servidor',
                       ),
                       if (resultado.conflictos.isNotEmpty) ...[
                         const SizedBox(height: 10),
