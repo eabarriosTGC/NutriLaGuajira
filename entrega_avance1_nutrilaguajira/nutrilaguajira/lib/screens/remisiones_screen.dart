@@ -6,6 +6,7 @@ import '../data/repositorio.dart';
 import '../services/fechas.dart';
 import '../services/remision_service.dart';
 import '../widgets/componentes.dart';
+import '../widgets/remisiones_widgets.dart';
 
 /// Bandeja mínima de remisiones: recibidas por la cuenta activa y emitidas por
 /// ella. La actualización es manual; no hay FCM ni bandeja institucional.
@@ -117,6 +118,79 @@ class _RemisionesScreenState extends State<RemisionesScreen> {
     );
   }
 
+  /// S3.2/S3.5: crea una remisión **nueva** (UUID nuevo) hacia otra persona
+  /// habilitada. La rechazada se conserva con su motivo y no cambia de
+  /// destinatario.
+  Future<void> _elegirOtroReceptor(Remision remision) async {
+    final servicio = _servicio;
+    final uid = Sesion.uid;
+    if (servicio == null || uid == null || !Sesion.esFirebase) {
+      _avisar('Inicia sesión con una cuenta Firebase para remitir.');
+      return;
+    }
+    final evaluacion = await _repo.evaluacionPorUuid(remision.evaluacionUuid);
+    if (!mounted) return;
+    if (evaluacion == null) {
+      _avisar(
+        'No se encontró la evaluación de esta remisión en este teléfono.',
+      );
+      return;
+    }
+    final nino = await _repo.ninoPorId(evaluacion.ninoId);
+    if (!mounted) return;
+    if (nino == null) {
+      _avisar('No se encontró la ficha de esta evaluación.');
+      return;
+    }
+    final receptor = await elegirReceptorDelDirectorio(
+      context: context,
+      servicio: servicio,
+      excluirUids: <String>{uid, remision.receptorUid},
+    );
+    if (receptor == null || !mounted) return;
+    setState(() => _actualizando = true);
+    try {
+      final resultado = await servicio.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: receptor,
+        emisorUid: uid,
+        emisorNombre: Sesion.nombre,
+      );
+      if (!mounted) return;
+      _avisar(resultado.detalle);
+      await _cargarLocal();
+    } catch (error) {
+      if (mounted) _avisar('No se pudo remitir: $error');
+    } finally {
+      if (mounted) setState(() => _actualizando = false);
+    }
+  }
+
+  /// S3.3: reintento manual de una rechazada al mismo destinatario.
+  Future<void> _reintentarAlMismo(Remision remision) async {
+    final servicio = _servicio;
+    final uid = Sesion.uid;
+    if (servicio == null || uid == null) return;
+    setState(() => _actualizando = true);
+    try {
+      final reapertura = await servicio.reintentarRemision(remision.uuid);
+      final envio = Sesion.esFirebase
+          ? await servicio.enviarPendientesEmisor(uid)
+          : null;
+      if (!mounted) return;
+      _avisar(
+        <String>[
+          reapertura.detalle,
+          if (envio != null) envio.detalle,
+        ].where((texto) => texto.isNotEmpty).join(' '),
+      );
+      await _cargarLocal();
+    } finally {
+      if (mounted) setState(() => _actualizando = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final esquema = Theme.of(context).colorScheme;
@@ -222,7 +296,15 @@ class _RemisionesScreenState extends State<RemisionesScreen> {
                       const Text('Todavía no has remitido evaluaciones.')
                     else
                       for (final remision in _emitidas)
-                        _TarjetaRemision(remision: remision),
+                        _TarjetaRemision(
+                          remision: remision,
+                          onElegirOtroReceptor: remision.rechazada
+                              ? () => _elegirOtroReceptor(remision)
+                              : null,
+                          onReintentarAlMismo: remision.rechazada
+                              ? () => _reintentarAlMismo(remision)
+                              : null,
+                        ),
                   ],
                 ],
               ),
@@ -232,10 +314,17 @@ class _RemisionesScreenState extends State<RemisionesScreen> {
 }
 
 class _TarjetaRemision extends StatelessWidget {
-  const _TarjetaRemision({required this.remision, this.onConfirmar});
+  const _TarjetaRemision({
+    required this.remision,
+    this.onConfirmar,
+    this.onElegirOtroReceptor,
+    this.onReintentarAlMismo,
+  });
 
   final Remision remision;
   final VoidCallback? onConfirmar;
+  final VoidCallback? onElegirOtroReceptor;
+  final VoidCallback? onReintentarAlMismo;
 
   @override
   Widget build(BuildContext context) {
@@ -262,6 +351,8 @@ class _TarjetaRemision extends StatelessWidget {
                   label: Text(remision.estado.etiqueta),
                   backgroundColor: remision.recibida
                       ? esquema.primaryContainer
+                      : remision.rechazada
+                      ? esquema.errorContainer
                       : esquema.surfaceContainerHighest,
                 ),
               ],
@@ -281,20 +372,56 @@ class _TarjetaRemision extends StatelessWidget {
             if (remision.recibida) ...[
               const SizedBox(height: 4),
               Text(
-                'Confirmada por '
+                'Ya fue entregada y confirmada por '
                 '${remision.confirmadaPorNombre ?? remision.confirmadaPor ?? '—'}'
-                '${remision.confirmadaEn == null ? '' : ' · ${Fechas.conHora(remision.confirmadaEn!)}'}',
+                '${remision.confirmadaEn == null ? '' : ' · ${Fechas.conHora(remision.confirmadaEn!)}'}. '
+                'No se puede cambiar de destinatario.',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: esquema.primary,
                 ),
               ),
             ],
-            if (!remision.sincronizada)
+            if (remision.rechazada) ...[
+              const SizedBox(height: 4),
               Text(
-                'Pendiente de sincronizar',
+                remision.rechazoMotivo ?? 'El servidor rechazó esta remisión.',
+                key: Key('motivo-rechazo-${remision.uuid}'),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: esquema.error,
+                ),
+              ),
+              Text(
+                'El borrador sigue guardado en este teléfono.',
+                style: TextStyle(color: esquema.onSurfaceVariant, fontSize: 12),
+              ),
+            ] else if (!remision.sincronizada)
+              Text(
+                'Borrador guardado en este teléfono. Se enviará cuando haya '
+                'red.',
+                key: Key('borrador-local-${remision.uuid}'),
                 style: TextStyle(color: esquema.tertiary, fontSize: 12),
               ),
+            if (onElegirOtroReceptor != null) ...[
+              const SizedBox(height: 8),
+              // La acción principal tras un rechazo es cambiar de receptor.
+              FilledButton.icon(
+                key: Key('elegir-otro-receptor-${remision.uuid}'),
+                onPressed: onElegirOtroReceptor,
+                icon: const Icon(Icons.group_add_outlined),
+                label: const Text('Elegir otro receptor'),
+              ),
+              if (onReintentarAlMismo != null) ...[
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  key: Key('reintentar-mismo-${remision.uuid}'),
+                  onPressed: onReintentarAlMismo,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Reintentar al mismo'),
+                ),
+              ],
+            ],
             if (onConfirmar != null) ...[
               const SizedBox(height: 8),
               FilledButton.icon(

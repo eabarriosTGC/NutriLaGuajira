@@ -30,14 +30,24 @@ class _RepoFalso extends Repositorio {
       const <Remision>[];
 
   @override
+  Future<Evaluacion?> evaluacionPorUuid(String uuid) async => _evaluacion();
+
+  @override
   Future<Nino?> ninoPorId(int id) async => _nino(id);
 }
 
 class _ServicioFalso extends RemisionService {
-  _ServicioFalso() : super(repo: Repositorio());
+  _ServicioFalso({
+    this.receptores = const <ReceptorHabilitado>[
+      ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+    ],
+  }) : super(repo: Repositorio());
 
+  final List<ReceptorHabilitado> receptores;
   int confirmaciones = 0;
   int creaciones = 0;
+  int reintentos = 0;
+  String? ultimoReceptor;
 
   @override
   Future<ResultadoRemisiones> enviarPendientesEmisor(String emisorUid) async =>
@@ -75,9 +85,17 @@ class _ServicioFalso extends RemisionService {
   @override
   Future<List<ReceptorHabilitado>> listarReceptores({
     bool actualizar = true,
-  }) async => const <ReceptorHabilitado>[
-    ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
-  ];
+  }) async => receptores;
+
+  @override
+  Future<ResultadoRemisiones> reintentarRemision(String uuid) async {
+    reintentos++;
+    return const ResultadoRemisiones(
+      exito: true,
+      pendientes: 1,
+      detalle: 'Se reintentará al mismo receptor.',
+    );
+  }
 
   @override
   Future<ResultadoRemisiones> crearRemision({
@@ -89,6 +107,7 @@ class _ServicioFalso extends RemisionService {
     String? origen,
   }) async {
     creaciones++;
+    ultimoReceptor = receptor.uid;
     final remision = Remision(
       uuid: 'rem-nueva',
       evaluacionUuid: evaluacion.uuid!,
@@ -146,6 +165,8 @@ Remision _remision({
   required String uuid,
   EstadoRemision estado = EstadoRemision.pendiente,
   String receptorUid = 'uid-luis',
+  String? rechazoMotivo,
+  bool sincronizada = true,
 }) => Remision(
   uuid: uuid,
   evaluacionUuid: 'eval-ui',
@@ -155,13 +176,14 @@ Remision _remision({
   emisorNombre: 'Ana',
   receptorNombre: 'Luis',
   estado: estado,
+  rechazoMotivo: rechazoMotivo,
   creadaEn: DateTime(2026, 12, 1, 10),
   confirmadaEn: estado == EstadoRemision.recibida
       ? DateTime(2026, 12, 1, 11)
       : null,
   confirmadaPor: estado == EstadoRemision.recibida ? 'uid-luis' : null,
   confirmadaPorNombre: estado == EstadoRemision.recibida ? 'Luis' : null,
-  sincronizada: true,
+  sincronizada: sincronizada,
   ninoNombre: 'Niño de Ana',
   comunidad: 'Ranchería UI',
   fechaEvaluacion: DateTime(2026, 12, 1, 9),
@@ -228,7 +250,7 @@ void main() {
 
     expect(find.text('Emitidas por mí'), findsOneWidget);
     expect(find.text('Recibida'), findsOneWidget);
-    expect(find.textContaining('Confirmada por Luis'), findsOneWidget);
+    expect(find.textContaining('confirmada por Luis'), findsOneWidget);
   });
 
   testWidgets('Ana puede remitir una evaluación a un receptor habilitado', (
@@ -257,5 +279,78 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(servicio.creaciones, 1);
+  });
+
+  testWidgets(
+    'una remisión rechazada se conserva con su motivo y ofrece otro receptor',
+    (tester) async {
+      entrar(uid: 'uid-ana');
+      final rechazada = _remision(
+        uuid: 'rem-rechazada',
+        estado: EstadoRemision.rechazada,
+        rechazoMotivo:
+            'El servidor rechazó esta remisión (permission-denied): el '
+            'destinatario ya no está habilitado para recibirla.',
+        sincronizada: false,
+      );
+      final repo = _RepoFalso(emitidas: <Remision>[rechazada]);
+      final servicio = _ServicioFalso(
+        receptores: const <ReceptorHabilitado>[
+          ReceptorHabilitado(uid: 'uid-ana', nombre: 'Ana Emisora'),
+          ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+          ReceptorHabilitado(uid: 'uid-pedro', nombre: 'Pedro'),
+        ],
+      );
+      await montar(tester, RemisionesScreen(repo: repo, servicio: servicio));
+
+      // S3.2: el borrador sigue visible en «Emitidas por mí» con su motivo.
+      expect(find.text('Emitidas por mí'), findsOneWidget);
+      expect(find.text('Rechazada'), findsOneWidget);
+      expect(find.textContaining('permission-denied'), findsOneWidget);
+
+      // La acción principal elegida es «Elegir otro receptor», que lista solo
+      // habilitados distintos del emisor y del destinatario original.
+      await tester.tap(find.text('Elegir otro receptor'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SimpleDialogOption), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SimpleDialog),
+          matching: find.text('Pedro'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Pedro'));
+      await tester.pumpAndSettle();
+
+      expect(servicio.creaciones, 1);
+      expect(servicio.ultimoReceptor, 'uid-pedro');
+    },
+  );
+
+  testWidgets('«Reintentar al mismo» reabre la rechazada y reintenta la cola', (
+    tester,
+  ) async {
+    entrar(uid: 'uid-ana');
+    final rechazada = _remision(
+      uuid: 'rem-rechazada',
+      estado: EstadoRemision.rechazada,
+      rechazoMotivo: 'El servidor rechazó esta remisión.',
+      sincronizada: false,
+    );
+    final servicio = _ServicioFalso();
+    await montar(
+      tester,
+      RemisionesScreen(
+        repo: _RepoFalso(emitidas: <Remision>[rechazada]),
+        servicio: servicio,
+      ),
+    );
+
+    await tester.tap(find.text('Reintentar al mismo'));
+    await tester.pumpAndSettle();
+
+    expect(servicio.reintentos, 1);
   });
 }

@@ -7,6 +7,54 @@ import '../data/repositorio.dart';
 import '../services/fechas.dart';
 import '../services/remision_service.dart';
 
+/// Mensaje único cuando el directorio del piloto no tiene a quién remitir.
+const String mensajeDirectorioVacio =
+    'El directorio del piloto todavía no tiene receptores habilitados. Lo '
+    'administra el equipo del piloto: pide que habiliten a la persona que debe '
+    'recibir la remisión.';
+
+/// Pide al directorio un receptor **habilitado** distinto de [excluirUids].
+///
+/// Excluye al emisor y, cuando corresponde, al destinatario original que ya
+/// no está habilitado (S3.2): una remisión rechazada no se reasigna, se crea
+/// otra hacia una persona distinta. Devuelve `null` si se cancela o si el
+/// directorio está vacío (en ese caso ya avisó por pantalla).
+Future<ReceptorHabilitado?> elegirReceptorDelDirectorio({
+  required BuildContext context,
+  required RemisionService servicio,
+  required Set<String> excluirUids,
+}) async {
+  final receptores = await servicio.listarReceptores();
+  final disponibles = receptores
+      .where(
+        (receptor) => receptor.activo && !excluirUids.contains(receptor.uid),
+      )
+      .toList();
+  if (!context.mounted) return null;
+  if (disponibles.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(mensajeDirectorioVacio),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+    return null;
+  }
+  return showDialog<ReceptorHabilitado>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: const Text('Remitir a'),
+      children: [
+        for (final receptor in disponibles)
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(receptor),
+            child: _OpcionReceptor(receptor: receptor),
+          ),
+      ],
+    ),
+  );
+}
+
 /// Acción de Ana para remitir una evaluación concreta y ver su acuse.
 class RemisionEvaluacionCard extends StatefulWidget {
   const RemisionEvaluacionCard({
@@ -52,7 +100,12 @@ class _RemisionEvaluacionCardState extends State<RemisionEvaluacionCard> {
     });
   }
 
-  Future<void> _remitir() async {
+  Future<void> _remitir() => _remitirExcluyendo(const <String>{});
+
+  /// Remite esta evaluación al receptor que elija Ana. [excluir] agrega UIDs
+  /// que no se ofrecen: al elegir otro receptor tras un rechazo se excluye al
+  /// destinatario original, que ya no está habilitado.
+  Future<void> _remitirExcluyendo(Set<String> excluir) async {
     final servicio = _servicio;
     final uid = Sesion.uid;
     if (servicio == null || uid == null || !Sesion.esFirebase) {
@@ -67,31 +120,10 @@ class _RemisionEvaluacionCardState extends State<RemisionEvaluacionCard> {
     }
     setState(() => _ocupado = true);
     try {
-      final receptores = await servicio.listarReceptores();
-      if (!mounted) return;
-      final disponibles = receptores
-          .where((receptor) => receptor.uid != uid)
-          .toList();
-      if (disponibles.isEmpty) {
-        _avisar(
-          'El directorio del piloto todavía no tiene receptores habilitados. '
-          'Lo administra el equipo del piloto: pide que habiliten a la '
-          'persona que debe recibir la remisión.',
-        );
-        return;
-      }
-      final receptor = await showDialog<ReceptorHabilitado>(
+      final receptor = await elegirReceptorDelDirectorio(
         context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('Remitir a'),
-          children: [
-            for (final receptor in disponibles)
-              SimpleDialogOption(
-                onPressed: () => Navigator.of(context).pop(receptor),
-                child: _OpcionReceptor(receptor: receptor),
-              ),
-          ],
-        ),
+        servicio: servicio,
+        excluirUids: <String>{uid, ...excluir},
       );
       if (receptor == null || !mounted) return;
       final resultado = await servicio.crearRemision(
@@ -106,6 +138,41 @@ class _RemisionEvaluacionCardState extends State<RemisionEvaluacionCard> {
       await _cargar();
     } catch (error) {
       if (mounted) _avisar('No se pudo remitir: $error');
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  /// S3.2: el destinatario original fue deshabilitado; se crea una remisión
+  /// nueva (UUID nuevo) y la rechazada se conserva con su motivo.
+  Future<void> _elegirOtroReceptor() async {
+    final rechazada = _remision;
+    if (rechazada == null) return;
+    await _remitirExcluyendo(<String>{rechazada.receptorUid});
+  }
+
+  /// S3.3: único camino de salida del rechazo para el mismo destinatario.
+  Future<void> _reintentarAlMismo() async {
+    final servicio = _servicio;
+    final uid = Sesion.uid;
+    final rechazada = _remision;
+    if (servicio == null || uid == null || rechazada == null) return;
+    setState(() => _ocupado = true);
+    try {
+      final reapertura = await servicio.reintentarRemision(rechazada.uuid);
+      final envio = Sesion.esFirebase
+          ? await servicio.enviarPendientesEmisor(uid)
+          : null;
+      if (!mounted) return;
+      _avisar(
+        <String>[
+          reapertura.detalle,
+          if (envio != null) envio.detalle,
+        ].where((texto) => texto.isNotEmpty).join(' '),
+      );
+      await _cargar();
+    } catch (error) {
+      if (mounted) _avisar('No se pudo reintentar: $error');
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }
@@ -183,6 +250,8 @@ class _RemisionEvaluacionCardState extends State<RemisionEvaluacionCard> {
                     label: Text(remision.estado.etiqueta),
                     backgroundColor: remision.recibida
                         ? esquema.primaryContainer
+                        : remision.rechazada
+                        ? esquema.errorContainer
                         : esquema.surfaceContainerHighest,
                   ),
               ],
@@ -208,41 +277,78 @@ class _RemisionEvaluacionCardState extends State<RemisionEvaluacionCard> {
               if (remision.recibida) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Recibida por '
+                  'Ya fue entregada y confirmada por '
                   '${remision.confirmadaPorNombre ?? remision.confirmadaPor ?? '—'}'
-                  '${remision.confirmadaEn == null ? '' : ' · ${Fechas.conHora(remision.confirmadaEn!)}'}',
+                  '${remision.confirmadaEn == null ? '' : ' · ${Fechas.conHora(remision.confirmadaEn!)}'}. '
+                  'No se puede cambiar de destinatario.',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-              ] else
-                const Text(
-                  'Acuse pendiente. Luis verá la remisión en su bandeja.',
-                ),
-              if (!remision.sincronizada)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    'Pendiente de enviar al servidor.',
-                    style: TextStyle(color: esquema.tertiary),
+              ] else if (remision.rechazada) ...[
+                const SizedBox(height: 4),
+                Text(
+                  remision.rechazoMotivo ??
+                      'El servidor rechazó esta remisión.',
+                  key: const Key('remision-rechazo-motivo'),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: esquema.error,
                   ),
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  'El borrador sigue guardado en este teléfono. Elige otra '
+                  'persona habilitada o reintenta al mismo destinatario.',
+                  style: TextStyle(color: esquema.onSurfaceVariant),
+                ),
+              ] else ...[
+                const Text(
+                  'Acuse pendiente. El receptor verá la remisión en su bandeja.',
+                ),
+                if (!remision.sincronizada)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Borrador guardado en este teléfono. Se enviará cuando '
+                      'haya red.',
+                      style: TextStyle(color: esquema.tertiary),
+                    ),
+                  ),
+              ],
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    key: const Key('actualizar-estado-remision'),
-                    onPressed: _ocupado ? null : _actualizarEstado,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Actualizar estado'),
-                  ),
-                  if (!remision.sincronizada)
+                  if (remision.rechazada) ...[
+                    // S3.2: la acción principal y más visible es cambiar de
+                    // receptor; la rechazada se conserva con su motivo.
                     FilledButton.icon(
-                      key: const Key('reintentar-remision'),
-                      onPressed: _ocupado ? null : _reintentar,
-                      icon: const Icon(Icons.cloud_upload),
-                      label: const Text('Reintentar envío'),
+                      key: const Key('elegir-otro-receptor'),
+                      onPressed: _ocupado ? null : _elegirOtroReceptor,
+                      icon: const Icon(Icons.group_add_outlined),
+                      label: const Text('Elegir otro receptor'),
                     ),
+                    OutlinedButton.icon(
+                      key: const Key('reintentar-mismo-receptor'),
+                      onPressed: _ocupado ? null : _reintentarAlMismo,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Reintentar al mismo'),
+                    ),
+                  ] else ...[
+                    OutlinedButton.icon(
+                      key: const Key('actualizar-estado-remision'),
+                      onPressed: _ocupado ? null : _actualizarEstado,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Actualizar estado'),
+                    ),
+                    if (!remision.sincronizada && !remision.recibida)
+                      FilledButton.icon(
+                        key: const Key('reintentar-remision'),
+                        onPressed: _ocupado ? null : _reintentar,
+                        icon: const Icon(Icons.cloud_upload),
+                        label: const Text('Reintentar envío'),
+                      ),
+                  ],
                 ],
               ),
             ],

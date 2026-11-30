@@ -16,6 +16,13 @@ abstract class AlmacenRemisiones {
   String? get uid;
 
   Future<Remision> crearOActualizar(Remision remision);
+
+  /// Lee `remisiones/{uuid}` desde el **servidor** (`Source.server`).
+  ///
+  /// Devuelve `null` cuando el documento no existe y lanza si no se pudo leer.
+  /// Es la reconciliación por UUID de S3.4: si el servidor ya aceptó la
+  /// remisión, no se vuelve a crear.
+  Future<Remision?> leerRemision(String uuid);
   Future<List<Remision>> leerAsignadas(String receptorUid);
   Future<List<Remision>> leerEmitidas(String emisorUid);
 
@@ -86,6 +93,19 @@ class FirestoreAlmacenRemisiones implements AlmacenRemisiones {
       }
       rethrow;
     }
+  }
+
+  @override
+  Future<Remision?> leerRemision(String uuid) async {
+    final snapshot = await _firestore
+        .collection('remisiones')
+        .doc(uuid)
+        .get(const GetOptions(source: Source.server));
+    if (!snapshot.exists) return null;
+    return Remision.fromFirestore(
+      snapshot.id,
+      snapshot.data() ?? const <String, dynamic>{},
+    );
   }
 
   @override
@@ -197,8 +217,10 @@ class ResultadoRemisiones {
     this.omitido = false,
     this.errorRecuperable = false,
     this.enviadas = 0,
+    this.reconciliadas = 0,
     this.confirmadas = 0,
     this.actualizadas = 0,
+    this.rechazadas = 0,
     this.pendientes = 0,
     this.remision,
   });
@@ -207,11 +229,57 @@ class ResultadoRemisiones {
   final bool omitido;
   final bool errorRecuperable;
   final int enviadas;
+
+  /// Remisiones que el servidor ya tenía y solo se reconciliaron por UUID.
+  final int reconciliadas;
   final int confirmadas;
   final int actualizadas;
+
+  /// Remisiones que el servidor rechazó de forma definitiva (S3.3).
+  final int rechazadas;
   final int pendientes;
   final Remision? remision;
   final String detalle;
+}
+
+/// Clasificación de un fallo al publicar una remisión (S3.3).
+///
+/// [definitivo] significa que el servidor **validó y rechazó** la remisión:
+/// reintentarla con el mismo destinatario no cambiará el resultado.
+/// [transitorio] significa que no se pudo saber: se conserva el borrador y la
+/// cola volverá a intentarlo (un offline nunca es un rechazo).
+enum ClasificacionEnvio { definitivo, transitorio }
+
+/// Códigos de Firestore que representan un rechazo definitivo: las reglas de
+/// `remisiones` rechazan la creación cuando el destinatario no está habilitado
+/// en el directorio, cuando el contrato no se cumple o cuando la evaluación no
+/// está en el servidor.
+const Set<String> _codigosRechazoDefinitivo = <String>{'permission-denied'};
+
+/// Código de Firestore de [error], o `null` si no es un error de Firebase.
+String? codigoEnvio(Object error) =>
+    error is FirebaseException ? error.code : null;
+
+/// Distingue un rechazo definitivo del servidor de un fallo transitorio.
+///
+/// Cualquier código desconocido o un error sin código (`SocketException`,
+/// `StateError`, timeout del SDK…) es transitorio: perder la red no es un
+/// rechazo.
+ClasificacionEnvio clasificarErrorEnvio(Object error) =>
+    _codigosRechazoDefinitivo.contains(codigoEnvio(error))
+    ? ClasificacionEnvio.definitivo
+    : ClasificacionEnvio.transitorio;
+
+/// Motivo legible del rechazo que se guarda en la fila local.
+///
+/// El código no permite inferir con certeza cuál de las validaciones del
+/// servidor falló (destinatario deshabilitado, contrato inválido o evaluación
+/// ausente), así que el texto es neutro e incluye el código.
+String motivoRechazoDefinitivo(Object error) {
+  final codigo = codigoEnvio(error) ?? 'error desconocido';
+  return 'El servidor rechazó esta remisión ($codigo): el destinatario ya no '
+      'está habilitado para recibirla o la evaluación no cumple el contrato '
+      'de la remisión.';
 }
 
 /// Orquesta la remisión offline-first de una evaluación.
@@ -303,7 +371,20 @@ class RemisionService {
     //      rechazan si la evaluación todavía no está en el servidor;
     //   4) el estado local se fusiona con la respuesta del servidor.
     // Un corte entre (2) y (3) se recupera publicando solo la remisión; uno
-    // entre (3) y (4) se reconcilia por UUID en [enviarPendientesEmisor].
+    // entre (3) y (4) se reconcilia por UUID antes de volver a publicar (S3.4),
+    // de modo que una respuesta perdida nunca crea un segundo documento.
+    final existente = await _leerRemota(remision.uuid);
+    if (existente != null) {
+      final fusionada = await _repo.aplicarRemisionRemota(existente);
+      return ResultadoRemisiones(
+        exito: true,
+        enviadas: 1,
+        reconciliadas: 1,
+        remision: fusionada,
+        detalle: _detalleReconciliada(fusionada),
+      );
+    }
+
     final bloqueo = await _asegurarEvaluacionEnServidor(remision, emisorUid);
     if (bloqueo != null) {
       return ResultadoRemisiones(
@@ -327,14 +408,76 @@ class RemisionService {
         detalle: 'Remisión enviada a ${receptor.nombre}.',
       );
     } catch (error) {
+      return _resultadoFalloPublicacion(error, remision);
+    }
+  }
+
+  /// Resultado de un fallo al publicar: un rechazo definitivo se guarda como
+  /// `RECHAZADA` **solo en SQLite** (el servidor nunca tuvo el documento) y un
+  /// fallo transitorio deja la remisión en la cola (S3.3).
+  Future<ResultadoRemisiones> _resultadoFalloPublicacion(
+    Object error,
+    Remision remision,
+  ) async {
+    if (clasificarErrorEnvio(error) == ClasificacionEnvio.definitivo) {
+      // El rechazo puede deberse a que el documento ya existía (respuesta
+      // perdida): si el servidor lo tiene, se reconcilia en vez de rechazar.
+      final existente = await _leerRemota(remision.uuid);
+      if (existente != null) {
+        final fusionada = await _repo.aplicarRemisionRemota(existente);
+        return ResultadoRemisiones(
+          exito: true,
+          enviadas: 1,
+          reconciliadas: 1,
+          remision: fusionada,
+          detalle: _detalleReconciliada(fusionada),
+        );
+      }
+      final motivo = motivoRechazoDefinitivo(error);
+      final rechazada = await _repo.marcarRemisionRechazada(
+        uuid: remision.uuid,
+        motivo: motivo,
+        momento: _ahora(),
+      );
       return ResultadoRemisiones(
         exito: true,
         errorRecuperable: true,
-        pendientes: 1,
-        remision: remision,
+        rechazadas: 1,
+        remision: rechazada,
         detalle:
-            'Remisión guardada localmente. No se pudo enviar todavía: $error',
+            '$motivo El borrador sigue guardado en este teléfono: elige otro '
+            'receptor o reintenta al mismo.',
       );
+    }
+    return ResultadoRemisiones(
+      exito: true,
+      errorRecuperable: true,
+      pendientes: 1,
+      remision: remision,
+      detalle:
+          'Remisión guardada en este teléfono. No se pudo enviar todavía: '
+          '$error. Se enviará al recuperar conexión.',
+    );
+  }
+
+  /// Detalle para una remisión que el servidor ya tenía (respuesta perdida).
+  String _detalleReconciliada(Remision remision) => remision.recibida
+      ? 'La remisión ya estaba en el servidor y fue recibida por '
+            '${remision.confirmadaPorNombre ?? remision.receptorNombre ?? 'el destinatario'}. '
+            'No se volvió a enviar.'
+      : 'La remisión ya estaba en el servidor. Se reconcilió por UUID sin '
+            'volver a enviarla.';
+
+  /// Lee la remisión por UUID desde el servidor (S3.4).
+  ///
+  /// Devuelve `null` si no existe o si no se pudo leer (sin red): en ese caso
+  /// se sigue con el envío normal, porque el UUID es estable y las reglas
+  /// impiden reescribir la identidad de una remisión ya publicada.
+  Future<Remision?> _leerRemota(String uuid) async {
+    try {
+      return await _almacen.leerRemision(uuid);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -404,15 +547,17 @@ class RemisionService {
     }
 
     var enviadas = 0;
+    var reconciliadas = 0;
+    var rechazadas = 0;
     var fallidas = 0;
     Object? ultimoError;
 
-    // Reconciliación por UUID (S2.5): si un intento anterior publicó la
+    // Reconciliación por UUID (S2.5/S3.4): si un intento anterior publicó la
     // remisión y el proceso murió antes de marcar `sincronizada = 1`, se adopta
     // el documento que el servidor ya tiene en vez de volver a escribirlo. Así
     // no se duplica ni se cambia el destinatario de una remisión ya entregada.
-    // Si la lectura falla (sin red), se sigue con el envío normal: el UUID es
-    // estable y las reglas impiden reescribir identidad y vínculo.
+    // La lista de emitidas es la vía barata; si falla o no la incluye, cada
+    // remisión se lee puntualmente por UUID antes de publicarla.
     var remotas = const <String, Remision>{};
     try {
       final leidas = await _almacen.leerEmitidas(emisorUid);
@@ -420,7 +565,7 @@ class RemisionService {
         for (final remota in leidas) remota.uuid: remota,
       };
     } catch (_) {
-      // Sin lectura no hay reconciliación posible; se conserva el envío.
+      // Sin lectura no hay reconciliación en bloque; queda la lectura por UUID.
     }
 
     for (final remision in pendientes) {
@@ -436,10 +581,12 @@ class RemisionService {
               'siguen pendientes con su autora original.',
         );
       }
-      final yaPublicada = remotas[remision.uuid];
+      final yaPublicada =
+          remotas[remision.uuid] ?? await _leerRemota(remision.uuid);
       if (yaPublicada != null) {
         await _repo.aplicarRemisionRemota(yaPublicada);
         enviadas++;
+        reconciliadas++;
         continue;
       }
       final bloqueo = await _asegurarEvaluacionEnServidor(remision, emisorUid);
@@ -453,19 +600,83 @@ class RemisionService {
         await _repo.aplicarRemisionRemota(remota);
         enviadas++;
       } catch (error) {
+        if (clasificarErrorEnvio(error) == ClasificacionEnvio.definitivo) {
+          // Puede ser una respuesta perdida: si el documento ya está en el
+          // servidor, se reconcilia y no se marca rechazo (S3.4).
+          final existente = await _leerRemota(remision.uuid);
+          if (existente != null) {
+            await _repo.aplicarRemisionRemota(existente);
+            enviadas++;
+            reconciliadas++;
+            continue;
+          }
+          final motivo = motivoRechazoDefinitivo(error);
+          await _repo.marcarRemisionRechazada(
+            uuid: remision.uuid,
+            motivo: motivo,
+            momento: _ahora(),
+          );
+          rechazadas++;
+          ultimoError = motivo;
+          continue;
+        }
         fallidas++;
         ultimoError = error;
       }
     }
+    final partes = <String>[
+      'Remisiones enviadas: $enviadas.',
+      if (reconciliadas > 0)
+        'Reconciliadas por UUID: $reconciliadas (el servidor ya las tenía).',
+      if (rechazadas > 0)
+        'Rechazadas por el servidor: $rechazadas. Elige otro receptor en '
+            '«Emitidas por mí».',
+      if (fallidas > 0) 'Quedaron $fallidas pendientes: $ultimoError',
+    ];
     return ResultadoRemisiones(
-      exito: fallidas == 0,
-      errorRecuperable: fallidas > 0,
+      exito: fallidas == 0 && rechazadas == 0,
+      errorRecuperable: fallidas > 0 || rechazadas > 0,
       enviadas: enviadas,
+      reconciliadas: reconciliadas,
+      rechazadas: rechazadas,
       pendientes: fallidas,
-      detalle: fallidas == 0
-          ? 'Remisiones enviadas: $enviadas.'
-          : 'Se enviaron $enviadas y quedaron $fallidas pendientes: '
-                '$ultimoError',
+      detalle: partes.join(' '),
+    );
+  }
+
+  /// Reintento **manual** de una remisión rechazada (S3.3).
+  ///
+  /// Es el único camino de salida del rechazo para el mismo destinatario:
+  /// limpia [Remision.rechazoMotivo] y la devuelve a `pendiente`, de modo que
+  /// la cola vuelva a incluirla. La UI lo expone como «Reintentar al mismo»; la
+  /// cola automática nunca lo hace.
+  Future<ResultadoRemisiones> reintentarRemision(String uuid) async {
+    final local = await _repo.remisionPorUuid(uuid);
+    if (local == null) {
+      return const ResultadoRemisiones(
+        exito: false,
+        detalle: 'La remisión no existe en este teléfono.',
+      );
+    }
+    if (local.estado != EstadoRemision.rechazada) {
+      return ResultadoRemisiones(
+        exito: true,
+        remision: local,
+        detalle: 'La remisión no está rechazada: no hay nada que reintentar.',
+      );
+    }
+    final reabierta = await _repo.reabrirRemisionRechazada(
+      uuid: uuid,
+      momento: _ahora(),
+    );
+    return ResultadoRemisiones(
+      exito: true,
+      pendientes: 1,
+      remision: reabierta,
+      detalle:
+          'La remisión volverá a intentarse con '
+          '${reabierta.receptorNombre ?? reabierta.receptorUid}. Queda en la '
+          'cola de envío de este teléfono.',
     );
   }
 

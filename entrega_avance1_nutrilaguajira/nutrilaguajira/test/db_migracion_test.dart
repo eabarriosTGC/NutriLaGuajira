@@ -558,4 +558,102 @@ void main() {
       expect(remision.recibida, isFalse);
     },
   );
+
+  test(
+    'migra v11 -> v12 agregando rechazo_motivo sin perder la remisión',
+    () async {
+      final ruta = '${temporal.path}/nutrilaguajira_v11.db';
+
+      // 1) Base v11: remisiones ya existentes, sin la columna local del
+      // rechazo (`RECHAZADA` solo vive en SQLite).
+      final dbV11 = await databaseFactory.openDatabase(
+        ruta,
+        options: OpenDatabaseOptions(
+          version: 11,
+          onCreate: (db, version) async {
+            await db.execute('''
+            CREATE TABLE remisiones (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              uuid TEXT NOT NULL UNIQUE,
+              evaluacion_uuid TEXT NOT NULL,
+              nino_uuid TEXT NOT NULL,
+              emisor_uid TEXT NOT NULL,
+              receptor_uid TEXT NOT NULL,
+              emisor_nombre TEXT,
+              receptor_nombre TEXT,
+              estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+              creada_en TEXT NOT NULL,
+              confirmada_en TEXT,
+              confirmada_por TEXT,
+              confirmada_por_nombre TEXT,
+              sincronizada INTEGER NOT NULL DEFAULT 0,
+              actualizada_en TEXT,
+              nino_nombre TEXT NOT NULL,
+              comunidad TEXT NOT NULL,
+              fecha_evaluacion TEXT NOT NULL,
+              edad_meses INTEGER,
+              peso_kg REAL,
+              talla_cm REAL,
+              muac_cm REAL,
+              edema INTEGER,
+              clasificacion TEXT,
+              color TEXT,
+              observacion TEXT,
+              lat REAL,
+              lng REAL,
+              origen TEXT
+            )
+          ''');
+
+            await db.insert('remisiones', {
+              'uuid': 'rem-mig-v11',
+              'evaluacion_uuid': 'eval-mig-v11',
+              'nino_uuid': 'nino-mig-v11',
+              'emisor_uid': 'uid-ana',
+              'receptor_uid': 'uid-luis',
+              'emisor_nombre': 'Ana',
+              'receptor_nombre': 'Luis',
+              'estado': 'PENDIENTE',
+              'creada_en': DateTime(2026, 12, 1, 9).toIso8601String(),
+              'sincronizada': 0,
+              'nino_nombre': 'Niño Pre V12',
+              'comunidad': 'Ranchería Pre V12',
+              'fecha_evaluacion': DateTime(2026, 11, 30).toIso8601String(),
+              'clasificacion': 'ROJO',
+              'color': 'rojo',
+              'observacion': 'pre-v12',
+            });
+          },
+        ),
+      );
+      await dbV11.close();
+
+      // 2) Abrir con la versión actual: agrega `rechazo_motivo`.
+      DbNutriLaGuajira.instance.configurarParaPruebas(
+        ruta: ruta,
+        referencias: const [],
+        referenciasEdad: const [],
+        omitirSemilla: true,
+      );
+      final repo = Repositorio(autorActual: 'uid-ana');
+      final base = await DbNutriLaGuajira.instance.bd;
+
+      expect(await base.getVersion(), DbNutriLaGuajira.versionEsquema);
+      expect(DbNutriLaGuajira.versionEsquema, 12);
+      final columnas = (await base.rawQuery('PRAGMA table_info(remisiones)'))
+          .map((fila) => fila['name'] as String)
+          .toSet();
+      expect(columnas, contains('rechazo_motivo'));
+
+      // La fila existente se conserva y su motivo de rechazo queda nulo.
+      final emitidas = await repo.remisionesEmitidas('uid-ana');
+      expect(emitidas, hasLength(1));
+      final remision = emitidas.single;
+      expect(remision.uuid, 'rem-mig-v11');
+      expect(remision.ninoNombre, 'Niño Pre V12');
+      expect(remision.estado, EstadoRemision.pendiente);
+      expect(remision.rechazoMotivo, isNull);
+      expect(await repo.remisionesPendientesEnvio('uid-ana'), hasLength(1));
+    },
+  );
 }

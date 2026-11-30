@@ -1,17 +1,39 @@
 /// Estado de una remisión de una evaluación concreta.
+///
+/// [pendiente] y [recibida] son los únicos estados que existen en
+/// `remisiones/{uuid}`: `firestore.rules` los exige literalmente. [rechazada]
+/// es un estado **local** (solo SQLite): el servidor nunca aceptó la remisión,
+/// así que no hay documento que actualizar y la fila conserva el borrador con
+/// [Remision.rechazoMotivo]. Nunca se deriva de un documento del servidor.
 enum EstadoRemision {
   pendiente('PENDIENTE', 'Pendiente'),
-  recibida('RECIBIDA', 'Recibida');
+  recibida('RECIBIDA', 'Recibida'),
+  rechazada('RECHAZADA', 'Rechazada');
 
   const EstadoRemision(this.clave, this.etiqueta);
 
   final String clave;
   final String etiqueta;
 
+  /// Estados literales que el contrato del servidor permite publicar.
+  static const Set<String> clavesDelServidor = <String>{
+    'PENDIENTE',
+    'RECIBIDA',
+  };
+
+  /// Estado de una fila local. Tolera valores desconocidos cayendo en
+  /// [pendiente].
   static EstadoRemision desdeClave(String valor) => values.firstWhere(
     (estado) => estado.clave == valor.toUpperCase(),
     orElse: () => pendiente,
   );
+
+  /// Estado leído de un documento del servidor: un valor desconocido (o el
+  /// local [rechazada], que el contrato prohíbe) se trata como [pendiente].
+  static EstadoRemision desdeServidor(String? valor) {
+    final clave = (valor ?? 'PENDIENTE').toUpperCase();
+    return clavesDelServidor.contains(clave) ? desdeClave(clave) : pendiente;
+  }
 }
 
 /// Remisión mínima de una evaluación a un receptor habilitado.
@@ -19,6 +41,11 @@ enum EstadoRemision {
 /// [emisorUid] es el autor original y no cambia. [receptorUid] es el asignado.
 /// [confirmadaPor] es quien acusó recibo, que debe ser el receptor. La remisión
 /// no cambia la autoría de la ficha ni de la evaluación.
+///
+/// [rechazoMotivo] solo tiene valor cuando el estado local es
+/// [EstadoRemision.rechazada]: el servidor rechazó la publicación y el borrador
+/// se conserva en el teléfono para que la emisora elija otro receptor o
+/// reintente de forma explícita. No viaja a Firestore.
 class Remision {
   const Remision({
     this.id,
@@ -36,6 +63,7 @@ class Remision {
     this.confirmadaPorNombre,
     this.sincronizada = false,
     this.actualizadaEn,
+    this.rechazoMotivo,
     required this.ninoNombre,
     required this.comunidad,
     required this.fechaEvaluacion,
@@ -68,6 +96,9 @@ class Remision {
   final bool sincronizada;
   final DateTime? actualizadaEn;
 
+  /// Motivo legible del rechazo definitivo del servidor. Solo local.
+  final String? rechazoMotivo;
+
   // Instantánea mínima compartida con el receptor. No incluye documento,
   // tutor ni fecha de nacimiento del menor.
   final String ninoNombre;
@@ -87,6 +118,10 @@ class Remision {
 
   bool get recibida => estado == EstadoRemision.recibida;
 
+  /// El servidor rechazó la publicación: el borrador se conserva en SQLite y
+  /// la cola de envío deja de intentarla hasta un reintento manual.
+  bool get rechazada => estado == EstadoRemision.rechazada;
+
   Map<String, Object?> toMap() => {
     if (id != null) 'id': id,
     'uuid': uuid,
@@ -103,6 +138,7 @@ class Remision {
     'confirmada_por_nombre': confirmadaPorNombre,
     'sincronizada': sincronizada ? 1 : 0,
     'actualizada_en': actualizadaEn?.toIso8601String(),
+    'rechazo_motivo': rechazoMotivo,
     'nino_nombre': ninoNombre,
     'comunidad': comunidad,
     'fecha_evaluacion': fechaEvaluacion.toIso8601String(),
@@ -139,6 +175,7 @@ class Remision {
     actualizadaEn: map['actualizada_en'] == null
         ? null
         : DateTime.tryParse(map['actualizada_en'] as String),
+    rechazoMotivo: map['rechazo_motivo'] as String?,
     ninoNombre: map['nino_nombre'] as String,
     comunidad: map['comunidad'] as String,
     fechaEvaluacion: DateTime.parse(map['fecha_evaluacion'] as String),
@@ -162,6 +199,9 @@ class Remision {
   /// `confirmadaEn`/`confirmadaPor`/`confirmadaPorNombre` en una remisión
   /// nueva. Si se escribieran como `null`, el campo existiría en el documento
   /// y una remisión pendiente parecería tener un acuse anticipado.
+  ///
+  /// [rechazoMotivo] **no** se incluye: el rechazo es local y el servidor no
+  /// conoce el estado `RECHAZADA`.
   Map<String, Object?> toFirestore() => {
     'uuid': uuid,
     'evaluacionUuid': evaluacionUuid,
@@ -227,9 +267,7 @@ class Remision {
       receptorUid: data['receptorUid'] as String? ?? '',
       emisorNombre: data['emisorNombre'] as String?,
       receptorNombre: data['receptorNombre'] as String?,
-      estado: EstadoRemision.desdeClave(
-        data['estado'] as String? ?? 'PENDIENTE',
-      ),
+      estado: EstadoRemision.desdeServidor(data['estado'] as String?),
       creadaEn:
           fecha(data['creadaEn']) ?? DateTime.fromMillisecondsSinceEpoch(0),
       confirmadaEn: fecha(data['confirmadaEn']),
@@ -264,6 +302,8 @@ class Remision {
     String? confirmadaPorNombre,
     bool? sincronizada,
     DateTime? actualizadaEn,
+    String? rechazoMotivo,
+    bool limpiarRechazoMotivo = false,
   }) => Remision(
     id: id ?? this.id,
     uuid: uuid,
@@ -280,6 +320,9 @@ class Remision {
     confirmadaPorNombre: confirmadaPorNombre ?? this.confirmadaPorNombre,
     sincronizada: sincronizada ?? this.sincronizada,
     actualizadaEn: actualizadaEn ?? this.actualizadaEn,
+    rechazoMotivo: limpiarRechazoMotivo
+        ? null
+        : rechazoMotivo ?? this.rechazoMotivo,
     ninoNombre: ninoNombre,
     comunidad: comunidad,
     fechaEvaluacion: fechaEvaluacion,

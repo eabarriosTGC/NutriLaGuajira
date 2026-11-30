@@ -27,7 +27,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 11;
+  static const int versionEsquema = 12;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -138,6 +138,11 @@ class DbNutriLaGuajira {
   /// `receptores_habilitados` para que el selector distinga destinatarios.
   /// No toca `remisiones` ni sus índices: los casos ya remitidos siguen
   /// intactos después de actualizar.
+  ///
+  /// v11 -> v12: **rechazo definitivo local**. Agrega `rechazo_motivo` a
+  /// `remisiones`. El estado `RECHAZADA` solo vive en SQLite (las reglas del
+  /// servidor siguen exigiendo `PENDIENTE`/`RECIBIDA`), así que las filas
+  /// existentes quedan con el motivo en `NULL` y siguen en su cola normal.
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await db.execute('ALTER TABLE $tablaEvaluaciones ADD COLUMN lat REAL');
@@ -344,6 +349,24 @@ class DbNutriLaGuajira {
         );
       }
     }
+    if (oldVersion < 12) {
+      // El bloque v10 ya crea la tabla con la columna nueva cuando se migra
+      // desde v9; solo se alteran las bases que ya tenían la tabla v11.
+      final tablas = (await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      )).map((fila) => fila['name'] as String).toSet();
+      Future<bool> tieneColumna(String tabla, String columna) async {
+        final info = await db.rawQuery('PRAGMA table_info($tabla)');
+        return info.any((fila) => fila['name'] == columna);
+      }
+
+      if (tablas.contains(tablaRemisiones) &&
+          !await tieneColumna(tablaRemisiones, 'rechazo_motivo')) {
+        await db.execute(
+          'ALTER TABLE $tablaRemisiones ADD COLUMN rechazo_motivo TEXT',
+        );
+      }
+    }
   }
 
   /// DDL de `alertas_pendientes`, compartido por `onCreate` y `onUpgrade`.
@@ -397,6 +420,7 @@ class DbNutriLaGuajira {
       confirmada_por_nombre TEXT,
       sincronizada INTEGER NOT NULL DEFAULT 0,
       actualizada_en TEXT,
+      rechazo_motivo TEXT,
       nino_nombre TEXT NOT NULL,
       comunidad TEXT NOT NULL,
       fecha_evaluacion TEXT NOT NULL,

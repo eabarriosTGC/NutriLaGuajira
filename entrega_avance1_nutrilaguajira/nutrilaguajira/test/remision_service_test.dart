@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
@@ -45,6 +46,20 @@ class _AlmacenRemisionesFalso implements AlmacenRemisiones {
   /// Simula el corte entre subir la evaluación y publicar la remisión.
   bool fallarPublicacion = false;
 
+  /// Simula que el servidor rechazó la publicación porque el destinatario ya
+  /// no está habilitado (el servidor valida el directorio en las reglas).
+  bool rechazarPublicacion = false;
+
+  /// Simula una lectura de la lista de emitidas imposible (red parcial): solo
+  /// queda la lectura puntual del documento por UUID.
+  bool fallarLeidaEmitidas = false;
+
+  /// Lecturas puntuales del documento por UUID (`Source.server`).
+  int lecturasPorUuid = 0;
+
+  /// Intentos de publicación, incluidos los rechazados por el servidor.
+  int intentosCreacion = 0;
+
   /// El servidor resuelve la fecha del acuse, igual que
   /// `FieldValue.serverTimestamp()`: el fake nunca usa el reloj del cliente.
   DateTime fechaServidor = DateTime(2026, 11, 30, 10, 7, 32);
@@ -61,8 +76,16 @@ class _AlmacenRemisionesFalso implements AlmacenRemisiones {
 
   @override
   Future<Remision> crearOActualizar(Remision remision) async {
+    intentosCreacion++;
     if (fallarPublicacion) {
       throw StateError('corte antes de publicar la remisión');
+    }
+    if (rechazarPublicacion) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'el destinatario no está habilitado',
+      );
     }
     crearLlamadas++;
     uuidCreados.add(remision.uuid);
@@ -77,6 +100,12 @@ class _AlmacenRemisionesFalso implements AlmacenRemisiones {
   }
 
   @override
+  Future<Remision?> leerRemision(String uuid) async {
+    lecturasPorUuid++;
+    return documentos[uuid];
+  }
+
+  @override
   Future<List<Remision>> leerAsignadas(String receptorUid) async {
     return documentos.values
         .where((remision) => remision.receptorUid == receptorUid)
@@ -85,6 +114,9 @@ class _AlmacenRemisionesFalso implements AlmacenRemisiones {
 
   @override
   Future<List<Remision>> leerEmitidas(String emisorUid) async {
+    if (fallarLeidaEmitidas) {
+      throw StateError('sin red para leer emitidas');
+    }
     return documentos.values
         .where((remision) => remision.emisorUid == emisorUid)
         .toList();
@@ -729,6 +761,277 @@ void main() {
         reason: 'la fecha confirmada la resuelve el servidor, no el teléfono',
       );
       expect(local.sincronizada, isTrue);
+    },
+  );
+
+  test(
+    'N. sin red la remisión queda de borrador local y la cola la conserva',
+    () async {
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      final (nino, evaluacion) = await crearCaso('uid-ana');
+      final almacen = _AlmacenRemisionesFalso(uid: 'uid-ana')
+        ..fallarPublicacion = true;
+      final servicio = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 12, 1, 9),
+      );
+
+      final creada = await servicio.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: const ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+        emisorUid: 'uid-ana',
+        emisorNombre: 'Ana',
+      );
+
+      // S3.1: el borrador se guarda en el teléfono, sin escrituras remotas y
+      // con un texto que lo dice.
+      expect(creada.exito, isTrue);
+      expect(creada.errorRecuperable, isTrue);
+      expect(creada.detalle, contains('este teléfono'));
+      expect(almacen.documentos, isEmpty);
+      final uuid = creada.remision!.uuid;
+      final borrador = (await repo.remisionPorUuid(uuid))!;
+      expect(borrador.estado, EstadoRemision.pendiente);
+      expect(borrador.sincronizada, isFalse);
+      expect(borrador.rechazoMotivo, isNull);
+      expect(await repo.remisionesPendientesEnvio('uid-ana'), hasLength(1));
+
+      // Un fallo sin código es transitorio: nunca se marca RECHAZADA.
+      await servicio.enviarPendientesEmisor('uid-ana');
+      final trasIntento = (await repo.remisionPorUuid(uuid))!;
+      expect(trasIntento.estado, EstadoRemision.pendiente);
+      expect(trasIntento.rechazoMotivo, isNull);
+      expect(await repo.remisionesPendientesEnvio('uid-ana'), hasLength(1));
+    },
+  );
+
+  test(
+    'O. receptor deshabilitado: rechazo local con motivo y borrador conservado',
+    () async {
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      final (nino, evaluacion) = await crearCaso('uid-ana');
+      final almacen = _AlmacenRemisionesFalso(uid: 'uid-ana')
+        ..rechazarPublicacion = true;
+      final servicio = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 12, 1, 9),
+      );
+
+      final creada = await servicio.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: const ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+        emisorUid: 'uid-ana',
+        emisorNombre: 'Ana',
+      );
+      final uuid = creada.remision!.uuid;
+
+      expect(creada.exito, isTrue);
+      expect(creada.detalle, contains('rechaz'));
+      final local = (await repo.remisionPorUuid(uuid))!;
+      expect(local.estado, EstadoRemision.rechazada);
+      expect(local.rechazoMotivo, isNotNull);
+      expect(local.rechazoMotivo, contains('permission-denied'));
+      expect(local.rechazoMotivo, contains('habilitad'));
+      expect(local.sincronizada, isFalse);
+      // El rechazo es local: el servidor nunca tuvo el documento.
+      expect(almacen.documentos, isEmpty);
+      // S3.2: el borrador se conserva y sigue visible en «Emitidas por mí».
+      final emitidas = await repo.remisionesEmitidas('uid-ana');
+      expect(emitidas, hasLength(1));
+      expect(emitidas.single.uuid, uuid);
+      expect(emitidas.single.ninoNombre, 'Ana Remitente');
+      // S3.3: la cola no la reintenta automáticamente.
+      expect(await repo.remisionesPendientesEnvio('uid-ana'), isEmpty);
+    },
+  );
+
+  test('P. tras un rechazo, dos envíos de la cola no crean nada', () async {
+    await abrirInstalacion('ana', autor: 'uid-ana');
+    final (nino, evaluacion) = await crearCaso('uid-ana');
+    final almacen = _AlmacenRemisionesFalso(uid: 'uid-ana')
+      ..rechazarPublicacion = true;
+    final servicio = RemisionService(
+      repo: repo,
+      almacen: almacen,
+      ahora: () => DateTime(2026, 12, 1, 9),
+    );
+    final creada = await servicio.crearRemision(
+      evaluacion: evaluacion,
+      nino: nino,
+      receptor: const ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+      emisorUid: 'uid-ana',
+      emisorNombre: 'Ana',
+    );
+    expect(
+      (await repo.remisionPorUuid(creada.remision!.uuid))!.estado,
+      EstadoRemision.rechazada,
+    );
+    final intentosAntes = almacen.intentosCreacion;
+
+    final primero = await servicio.enviarPendientesEmisor('uid-ana');
+    final segundo = await servicio.enviarPendientesEmisor('uid-ana');
+
+    expect(primero.enviadas, 0);
+    expect(segundo.enviadas, 0);
+    expect(almacen.intentosCreacion, intentosAntes);
+    expect(almacen.documentos, isEmpty);
+    final local = (await repo.remisionPorUuid(creada.remision!.uuid))!;
+    expect(local.estado, EstadoRemision.rechazada);
+    expect(local.rechazoMotivo, isNotNull);
+  });
+
+  test(
+    'Q. respuesta perdida en el primer envío: reconcilia por UUID sin crear',
+    () async {
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      final (nino, evaluacion) = await crearCaso('uid-ana');
+      final almacen = _AlmacenRemisionesFalso(
+        uid: 'uid-luis',
+        disponible: false,
+      );
+      final servicio = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 12, 1, 9),
+      );
+      final creada = await servicio.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: const ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+        emisorUid: 'uid-ana',
+        emisorNombre: 'Ana',
+      );
+      final uuid = creada.remision!.uuid;
+      expect(almacen.documentos, isEmpty);
+
+      // El servidor ya aceptó la remisión y la respuesta se perdió antes de
+      // marcar la fila local. Solo se puede leer el documento puntualmente.
+      almacen.documentos[uuid] = creada.remision!.copyWith(sincronizada: true);
+      almacen
+        ..uid = 'uid-ana'
+        ..disponible = true
+        ..fallarLeidaEmitidas = true;
+
+      final envio = await servicio.enviarPendientesEmisor('uid-ana');
+
+      expect(envio.exito, isTrue, reason: envio.detalle);
+      expect(envio.reconciliadas, 1, reason: envio.detalle);
+      expect(envio.enviadas, 1, reason: envio.detalle);
+      expect(almacen.lecturasPorUuid, greaterThanOrEqualTo(1));
+      expect(almacen.intentosCreacion, 0);
+      expect(almacen.crearLlamadas, 0);
+      final local = (await repo.remisionPorUuid(uuid))!;
+      expect(local.sincronizada, isTrue);
+      expect(local.estado, EstadoRemision.pendiente);
+      expect(local.receptorUid, 'uid-luis');
+      expect(almacen.documentos[uuid]!.receptorUid, 'uid-luis');
+      expect(await repo.remisionesPendientesEnvio('uid-ana'), isEmpty);
+    },
+  );
+
+  test(
+    'R. reintentarRemision limpia el motivo y devuelve la fila a la cola',
+    () async {
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      final (nino, evaluacion) = await crearCaso('uid-ana');
+      final almacen = _AlmacenRemisionesFalso(uid: 'uid-ana')
+        ..rechazarPublicacion = true;
+      final servicio = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 12, 1, 9),
+      );
+      final creada = await servicio.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: const ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+        emisorUid: 'uid-ana',
+        emisorNombre: 'Ana',
+      );
+      final uuid = creada.remision!.uuid;
+      expect(
+        (await repo.remisionPorUuid(uuid))!.estado,
+        EstadoRemision.rechazada,
+      );
+      expect(await repo.remisionesPendientesEnvio('uid-ana'), isEmpty);
+
+      final reintento = await servicio.reintentarRemision(uuid);
+
+      expect(reintento.exito, isTrue, reason: reintento.detalle);
+      final reabierta = (await repo.remisionPorUuid(uuid))!;
+      expect(reabierta.estado, EstadoRemision.pendiente);
+      expect(reabierta.rechazoMotivo, isNull);
+      expect(reabierta.sincronizada, isFalse);
+      expect(reabierta.receptorUid, 'uid-luis');
+      final cola = await repo.remisionesPendientesEnvio('uid-ana');
+      expect(cola, hasLength(1));
+      expect(cola.single.uuid, uuid);
+
+      // Con el destinatario habilitado de nuevo, el envío sí se publica.
+      almacen.rechazarPublicacion = false;
+      final envio = await servicio.enviarPendientesEmisor('uid-ana');
+      expect(envio.enviadas, 1, reason: envio.detalle);
+      expect(almacen.documentos.keys, <String>{uuid});
+    },
+  );
+
+  test(
+    'S. elegir otro receptor crea otra remisión sin tocar la de Luis (S3.5)',
+    () async {
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      final (nino, evaluacion) = await crearCaso('uid-ana');
+      final almacen = _AlmacenRemisionesFalso(uid: 'uid-ana');
+      final servicio = RemisionService(
+        repo: repo,
+        almacen: almacen,
+        ahora: () => DateTime(2026, 12, 1, 9),
+      );
+      final aLuis = await servicio.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: const ReceptorHabilitado(uid: 'uid-luis', nombre: 'Luis'),
+        emisorUid: 'uid-ana',
+        emisorNombre: 'Ana',
+      );
+      final uuidLuis = aLuis.remision!.uuid;
+
+      // Luis confirma la suya.
+      almacen.documentos[uuidLuis] = almacen.documentos[uuidLuis]!.copyWith(
+        estado: EstadoRemision.recibida,
+        confirmadaEn: DateTime(2026, 12, 1, 10),
+        confirmadaPor: 'uid-luis',
+        confirmadaPorNombre: 'Luis',
+      );
+      await servicio.actualizarEmitidas('uid-ana');
+      expect((await repo.remisionPorUuid(uuidLuis))!.recibida, isTrue);
+
+      final aPedro = await servicio.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: const ReceptorHabilitado(uid: 'uid-pedro', nombre: 'Pedro'),
+        emisorUid: 'uid-ana',
+        emisorNombre: 'Ana',
+      );
+
+      expect(aPedro.enviadas, 1, reason: aPedro.detalle);
+      expect(aPedro.remision!.uuid, isNot(uuidLuis));
+      expect(aPedro.remision!.receptorUid, 'uid-pedro');
+      final emitidas = await repo.remisionesEmitidas('uid-ana');
+      expect(emitidas, hasLength(2));
+      final luisLocal = (await repo.remisionPorUuid(uuidLuis))!;
+      expect(luisLocal.receptorUid, 'uid-luis');
+      expect(luisLocal.recibida, isTrue);
+      expect(luisLocal.confirmadaPorNombre, 'Luis');
+      expect(almacen.documentos, hasLength(2));
+      expect(almacen.documentos[uuidLuis]!.receptorUid, 'uid-luis');
+      expect(
+        almacen.uuidCreados,
+        containsAll(<String>[uuidLuis, aPedro.remision!.uuid]),
+      );
     },
   );
 }
