@@ -5,6 +5,8 @@ import '../data/models/nino.dart';
 import '../data/models/remision.dart';
 import '../data/repositorio.dart';
 import 'firebase_auth_service.dart';
+import 'firestore_almacen.dart';
+import 'firestore_strategy.dart';
 import 'uuid_local.dart';
 
 /// Contrato de persistencia remota para remisiones. Se abstrae para probar la
@@ -16,11 +18,20 @@ abstract class AlmacenRemisiones {
   Future<Remision> crearOActualizar(Remision remision);
   Future<List<Remision>> leerAsignadas(String receptorUid);
   Future<List<Remision>> leerEmitidas(String emisorUid);
+
+  /// Asegura que la evaluación esté en
+  /// `promotores/{uid}/evaluaciones/{evaluacionUuid}` antes de publicar la
+  /// remisión (S2.4). Debe ser idempotente por UUID y lanzar una excepción si
+  /// no pudo confirmarse la escritura.
+  Future<void> asegurarEvaluacion(Evaluacion evaluacion);
+
+  /// Confirma la recepción. La fecha del acuse la resuelve el **servidor**
+  /// (`FieldValue.serverTimestamp()`, exigido por las reglas como
+  /// `request.time`): no se acepta una fecha del reloj del teléfono.
   Future<Remision> confirmarRecibida({
     required String uuid,
     required String receptorUid,
     required String receptorNombre,
-    required DateTime momento,
   });
   Future<List<ReceptorHabilitado>> leerReceptores();
 }
@@ -30,11 +41,18 @@ class FirestoreAlmacenRemisiones implements AlmacenRemisiones {
   FirestoreAlmacenRemisiones({
     FirebaseFirestore? firestore,
     FirebaseAuthService? auth,
+    AlmacenNube? escrituras,
   }) : _firestoreInyectado = firestore,
-       _auth = auth ?? FirebaseAuthService.instance;
+       _auth = auth ?? FirebaseAuthService.instance,
+       _escrituras =
+           escrituras ?? FirestoreAlmacen(firestore: firestore, auth: auth);
 
   final FirebaseFirestore? _firestoreInyectado;
   final FirebaseAuthService _auth;
+
+  /// Camino de escritura compartido con el sync masivo: mismo `set(merge:
+  /// true)` por UUID, así reintentar no duplica documentos.
+  final AlmacenNube _escrituras;
 
   FirebaseFirestore get _firestore =>
       _firestoreInyectado ?? FirebaseFirestore.instance;
@@ -97,14 +115,31 @@ class FirestoreAlmacenRemisiones implements AlmacenRemisiones {
   }
 
   @override
+  Future<void> asegurarEvaluacion(Evaluacion evaluacion) async {
+    final uid = this.uid;
+    if (uid == null) {
+      throw StateError('Sin sesión Firebase: no se puede subir la evaluación.');
+    }
+    final documentos = <DocumentoNube>[
+      FirestoreStrategy.documentoEvaluacion(uid, evaluacion),
+    ];
+    // El sync masivo confirma la alerta crítica de una evaluación ROJA junto
+    // con la evaluación; aquí se respeta ese mismo invariante para que marcar
+    // la evaluación como sincronizada no deje la alerta sin enviar.
+    if (FirestoreStrategy.esCritica(evaluacion)) {
+      documentos.add(FirestoreStrategy.documentoAlertaCritica(uid, evaluacion));
+    }
+    await _escrituras.guardarLote(documentos);
+  }
+
+  @override
   Future<Remision> confirmarRecibida({
     required String uuid,
     required String receptorUid,
     required String receptorNombre,
-    required DateTime momento,
   }) async {
     final doc = _firestore.collection('remisiones').doc(uuid);
-    return _firestore.runTransaction((txn) async {
+    await _firestore.runTransaction<void>((txn) async {
       final snapshot = await txn.get(doc);
       if (!snapshot.exists) {
         throw StateError('La remisión no existe en el servidor.');
@@ -114,21 +149,28 @@ class FirestoreAlmacenRemisiones implements AlmacenRemisiones {
         throw StateError('La remisión no está asignada a esta cuenta.');
       }
       if (datos['estado'] == EstadoRemision.recibida.clave) {
-        return Remision.fromFirestore(snapshot.id, datos);
+        return;
       }
-      final cambios = <String, Object?>{
+      // Las reglas exigen `confirmadaEn == request.time`: solo el sello del
+      // servidor cumple ese contrato. El reloj del teléfono no se usa.
+      txn.update(doc, <String, Object?>{
         'estado': EstadoRemision.recibida.clave,
         'confirmadaPor': receptorUid,
         'confirmadaPorNombre': receptorNombre,
-        'confirmadaEn': momento.toIso8601String(),
-        'actualizadaEn': momento.toIso8601String(),
-      };
-      txn.update(doc, cambios);
-      return Remision.fromFirestore(snapshot.id, <String, Object?>{
-        ...datos,
-        ...cambios,
+        'confirmadaEn': FieldValue.serverTimestamp(),
+        'actualizadaEn': FieldValue.serverTimestamp(),
       });
     });
+    // Se relee el documento para usar la fecha que confirmó el servidor en vez
+    // de asumir la hora del teléfono.
+    final confirmada = await doc.get(const GetOptions(source: Source.server));
+    if (!confirmada.exists) {
+      throw StateError('La remisión no existe en el servidor.');
+    }
+    return Remision.fromFirestore(
+      confirmada.id,
+      confirmada.data() ?? const <String, dynamic>{},
+    );
   }
 
   @override
@@ -253,6 +295,28 @@ class RemisionService {
       );
     }
 
+    // S2.4/S2.5 — orden de publicación e idempotencia:
+    //   1) el borrador local se inserta primero con UUID estable;
+    //   2) se asegura `promotores/{uid}/evaluaciones/{uuid}` (idempotente por
+    //      UUID: si ya estaba marcada como sincronizada, no se resube);
+    //   3) solo entonces se publica `remisiones/{uuid}`, que las reglas
+    //      rechazan si la evaluación todavía no está en el servidor;
+    //   4) el estado local se fusiona con la respuesta del servidor.
+    // Un corte entre (2) y (3) se recupera publicando solo la remisión; uno
+    // entre (3) y (4) se reconcilia por UUID en [enviarPendientesEmisor].
+    final bloqueo = await _asegurarEvaluacionEnServidor(remision, emisorUid);
+    if (bloqueo != null) {
+      return ResultadoRemisiones(
+        exito: true,
+        errorRecuperable: true,
+        pendientes: 1,
+        remision: remision,
+        detalle:
+            'Remisión guardada en este teléfono: $bloqueo. Se enviará cuando '
+            'la evaluación esté en el servidor.',
+      );
+    }
+
     try {
       final remota = await _almacen.crearOActualizar(remision);
       final fusionada = await _repo.aplicarRemisionRemota(remota);
@@ -272,6 +336,50 @@ class RemisionService {
             'Remisión guardada localmente. No se pudo enviar todavía: $error',
       );
     }
+  }
+
+  /// Asegura que la evaluación de [remision] esté en el servidor.
+  ///
+  /// Devuelve `null` cuando la remisión se puede publicar y, si no, el motivo
+  /// legible. Es idempotente por UUID: una evaluación ya subida (marcada
+  /// `sincronizado = 1`) no se reenvía, así un corte entre subirla y publicar
+  /// la remisión se recupera en el siguiente intento.
+  Future<String?> _asegurarEvaluacionEnServidor(
+    Remision remision,
+    String emisorUid,
+  ) async {
+    final pendientes = await _repo.evaluacionesPendientes(
+      autorUid: emisorUid,
+      uuid: remision.evaluacionUuid,
+    );
+    if (pendientes.isEmpty) {
+      final local = await _repo.evaluacionPorUuid(remision.evaluacionUuid);
+      if (local != null && local.sincronizado) return null;
+      return 'la evaluación no se puede subir desde esta cuenta';
+    }
+    final evaluacion = pendientes.single;
+    if (evaluacion.ninoUuid == null ||
+        evaluacion.ninoUuid != remision.ninoUuid) {
+      return 'la evaluación no está vinculada a la ficha de la remisión';
+    }
+    try {
+      await _almacen.asegurarEvaluacion(evaluacion);
+    } catch (error) {
+      return 'no se pudo subir la evaluación ($error)';
+    }
+    final momento = _ahora();
+    await _repo.marcarSincronizados(
+      autorUid: emisorUid,
+      evaluaciones: evaluacion.id == null
+          ? const <int>[]
+          : <int>[evaluacion.id!],
+      momento: momento,
+    );
+    await _repo.registrarSubidaConfirmada(
+      autorUid: emisorUid,
+      momento: momento,
+    );
+    return null;
   }
 
   /// Reintenta las remisiones pendientes del emisor.
@@ -298,6 +406,23 @@ class RemisionService {
     var enviadas = 0;
     var fallidas = 0;
     Object? ultimoError;
+
+    // Reconciliación por UUID (S2.5): si un intento anterior publicó la
+    // remisión y el proceso murió antes de marcar `sincronizada = 1`, se adopta
+    // el documento que el servidor ya tiene en vez de volver a escribirlo. Así
+    // no se duplica ni se cambia el destinatario de una remisión ya entregada.
+    // Si la lectura falla (sin red), se sigue con el envío normal: el UUID es
+    // estable y las reglas impiden reescribir identidad y vínculo.
+    var remotas = const <String, Remision>{};
+    try {
+      final leidas = await _almacen.leerEmitidas(emisorUid);
+      remotas = <String, Remision>{
+        for (final remota in leidas) remota.uuid: remota,
+      };
+    } catch (_) {
+      // Sin lectura no hay reconciliación posible; se conserva el envío.
+    }
+
     for (final remision in pendientes) {
       if (_almacen.uid != emisorUid) {
         return ResultadoRemisiones(
@@ -310,6 +435,18 @@ class RemisionService {
               'La sesión cambió durante el envío. Las remisiones restantes '
               'siguen pendientes con su autora original.',
         );
+      }
+      final yaPublicada = remotas[remision.uuid];
+      if (yaPublicada != null) {
+        await _repo.aplicarRemisionRemota(yaPublicada);
+        enviadas++;
+        continue;
+      }
+      final bloqueo = await _asegurarEvaluacionEnServidor(remision, emisorUid);
+      if (bloqueo != null) {
+        fallidas++;
+        ultimoError = bloqueo;
+        continue;
       }
       try {
         final remota = await _almacen.crearOActualizar(remision);
@@ -395,6 +532,10 @@ class RemisionService {
   }
 
   /// Confirma «Recibida» localmente y, si se puede, en Firestore.
+  ///
+  /// El acuse local usa el reloj del teléfono solo como **estimación**: la
+  /// fecha definitiva la sella el servidor cuando la confirmación se publica,
+  /// por eso el valor del servidor reemplaza al local al reconciliar (S2.3).
   Future<ResultadoRemisiones> confirmarRecibida({
     required Remision remision,
     required String receptorUid,
@@ -404,6 +545,7 @@ class RemisionService {
       uuid: remision.uuid,
       receptorUid: receptorUid,
       receptorNombre: receptorNombre,
+      // Estimación local hasta que el servidor resuelva la fecha del acuse.
       momento: _ahora(),
     );
     if (local.estado == EstadoRemision.recibida && local.sincronizada) {
@@ -421,7 +563,9 @@ class RemisionService {
         errorRecuperable: true,
         pendientes: 1,
         remision: local,
-        detalle: 'Recepción guardada sin conexión. Se enviará al reintentar.',
+        detalle:
+            'Recepción guardada sin conexión con una fecha estimada. Se enviará '
+            'al reintentar y el servidor confirmará la fecha.',
       );
     }
     try {
@@ -429,9 +573,11 @@ class RemisionService {
         uuid: local.uuid,
         receptorUid: receptorUid,
         receptorNombre: receptorNombre,
-        momento: local.confirmadaEn ?? _ahora(),
       );
-      final fusionada = await _repo.aplicarRemisionRemota(remota);
+      final fusionada = await _repo.aplicarRemisionRemota(
+        remota,
+        fechaServidorAutoritativa: true,
+      );
       return ResultadoRemisiones(
         exito: true,
         confirmadas: 1,
@@ -482,9 +628,11 @@ class RemisionService {
           uuid: remision.uuid,
           receptorUid: receptorUid,
           receptorNombre: receptorNombre,
-          momento: remision.confirmadaEn ?? _ahora(),
         );
-        await _repo.aplicarRemisionRemota(remota);
+        await _repo.aplicarRemisionRemota(
+          remota,
+          fechaServidorAutoritativa: true,
+        );
         confirmadas++;
       } catch (_) {
         // Se conserva pendiente para el siguiente intento.

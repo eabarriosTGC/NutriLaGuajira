@@ -156,34 +156,40 @@ class Remision {
   );
 
   /// Campos que viajan a `remisiones/{uuid}` en Firestore.
+  ///
+  /// Las claves opcionales se **omiten** cuando son nulas: el contrato de
+  /// creación de las reglas exige `hasAll` sobre las obligatorias y prohíbe
+  /// `confirmadaEn`/`confirmadaPor`/`confirmadaPorNombre` en una remisión
+  /// nueva. Si se escribieran como `null`, el campo existiría en el documento
+  /// y una remisión pendiente parecería tener un acuse anticipado.
   Map<String, Object?> toFirestore() => {
     'uuid': uuid,
     'evaluacionUuid': evaluacionUuid,
     'ninoUuid': ninoUuid,
     'emisorUid': emisorUid,
     'receptorUid': receptorUid,
-    'emisorNombre': emisorNombre,
-    'receptorNombre': receptorNombre,
+    if (emisorNombre != null) 'emisorNombre': emisorNombre,
+    if (receptorNombre != null) 'receptorNombre': receptorNombre,
     'estado': estado.clave,
     'creadaEn': creadaEn.toIso8601String(),
-    'confirmadaEn': confirmadaEn?.toIso8601String(),
-    'confirmadaPor': confirmadaPor,
-    'confirmadaPorNombre': confirmadaPorNombre,
+    if (confirmadaEn != null) 'confirmadaEn': confirmadaEn!.toIso8601String(),
+    if (confirmadaPor != null) 'confirmadaPor': confirmadaPor,
+    if (confirmadaPorNombre != null) 'confirmadaPorNombre': confirmadaPorNombre,
     'actualizadaEn': (actualizadaEn ?? creadaEn).toIso8601String(),
     'ninoNombre': ninoNombre,
     'comunidad': comunidad,
     'fechaEvaluacion': fechaEvaluacion.toIso8601String(),
-    'edadMeses': edadMeses,
-    'pesoKg': pesoKg,
-    'tallaCm': tallaCm,
-    'muacCm': muacCm,
-    'edema': edema,
-    'clasificacion': clasificacion,
-    'color': color,
-    'observacion': observacion,
-    'lat': lat,
-    'lng': lng,
-    'origen': origen,
+    if (edadMeses != null) 'edadMeses': edadMeses,
+    if (pesoKg != null) 'pesoKg': pesoKg,
+    if (tallaCm != null) 'tallaCm': tallaCm,
+    if (muacCm != null) 'muacCm': muacCm,
+    if (edema != null) 'edema': edema,
+    if (clasificacion != null) 'clasificacion': clasificacion,
+    if (color != null) 'color': color,
+    if (observacion != null) 'observacion': observacion,
+    if (lat != null) 'lat': lat,
+    if (lng != null) 'lng': lng,
+    if (origen != null) 'origen': origen,
   };
 
   factory Remision.fromFirestore(

@@ -910,7 +910,6 @@ void main() {
       uuid: remisionUuid,
       receptorUid: luisUid,
       receptorNombre: 'Luis Ficticio',
-      momento: DateTime(2026, 12, 1, 12),
     );
     expect(remotaRepetida.confirmadaEn, primeraFecha);
     expect(await repo.remisionesRecibidas(luisUid), hasLength(1));
