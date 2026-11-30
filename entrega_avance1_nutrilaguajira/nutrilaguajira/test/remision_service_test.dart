@@ -86,15 +86,6 @@ class _AlmacenRemisionesFalso implements AlmacenRemisiones {
   }
 
   @override
-  Future<void> registrarReceptor({
-    required String uid,
-    required String nombre,
-  }) async {
-    receptores.removeWhere((receptor) => receptor.uid == uid);
-    receptores.add(ReceptorHabilitado(uid: uid, nombre: nombre));
-  }
-
-  @override
   Future<List<ReceptorHabilitado>> leerReceptores() async =>
       List<ReceptorHabilitado>.of(receptores);
 }
@@ -429,6 +420,39 @@ void main() {
       expect(recibidas, hasLength(1));
       expect(recibidas.single.uuid, 'rem-ana');
       expect(await repo.remisionPorUuid('rem-otra'), isNull);
+    },
+  );
+
+  test(
+    'G. el directorio del servidor llega a la caché con institución',
+    () async {
+      await abrirInstalacion('ana', autor: 'uid-ana');
+      final almacen = _AlmacenRemisionesFalso(
+        uid: 'uid-ana',
+        receptores: const <ReceptorHabilitado>[
+          ReceptorHabilitado(
+            uid: 'uid-luis',
+            nombre: 'Luis Ipuana',
+            institucion: 'IPS Uribia — ficticia',
+            municipio: 'Uribia',
+            cargo: 'Médico',
+          ),
+        ],
+      );
+      final servicio = RemisionService(repo: repo, almacen: almacen);
+
+      final remotos = await servicio.listarReceptores();
+      expect(remotos.single.institucion, 'IPS Uribia — ficticia');
+
+      // Sin red, la caché local conserva los datos del directorio.
+      almacen.disponible = false;
+      final cacheados = await servicio.listarReceptores();
+      expect(cacheados, hasLength(1));
+      expect(cacheados.single.nombre, 'Luis Ipuana');
+      expect(cacheados.single.institucion, 'IPS Uribia — ficticia');
+      expect(cacheados.single.municipio, 'Uribia');
+      expect(cacheados.single.cargo, 'Médico');
+      expect(cacheados.single.etiquetaSecundaria, contains('IPS Uribia'));
     },
   );
 }

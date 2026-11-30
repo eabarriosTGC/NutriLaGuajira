@@ -68,10 +68,6 @@ class _RemisionesScreenState extends State<RemisionesScreen> {
       _mensaje = null;
     });
     try {
-      final receptor = await servicio.registrarReceptorActual(
-        uid: uid,
-        nombre: Sesion.nombre,
-      );
       final envio = await servicio.enviarPendientesEmisor(uid);
       final acuses = await servicio.enviarConfirmacionesPendientes(
         uid,
@@ -82,7 +78,6 @@ class _RemisionesScreenState extends State<RemisionesScreen> {
       if (!mounted) return;
       setState(() {
         _mensaje = [
-          receptor.detalle,
           envio.detalle,
           acuses.detalle,
           bandeja.detalle,

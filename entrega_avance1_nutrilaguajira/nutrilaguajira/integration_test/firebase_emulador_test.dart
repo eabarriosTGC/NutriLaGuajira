@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -91,6 +92,113 @@ class _AlmacenIncierto implements AlmacenNube {
       throw StateError('confirmación perdida después de escribir');
     }
   }
+}
+
+/// Ruta REST del documento en el emulador de Firestore.
+Uri _uriDocumentoEmulador(String ruta) => Uri(
+  scheme: 'http',
+  host: _hostEmulador,
+  port: _puertoFirestore,
+  path: '/v1/projects/demo-nutrilaguajira/databases/(default)/documents/$ruta',
+);
+
+/// Forma `fields` de la API REST de Firestore para un valor simple.
+Map<String, Object?> _campoEmulador(Object? valor) {
+  if (valor is bool) return <String, Object?>{'booleanValue': valor};
+  if (valor is int) return <String, Object?>{'integerValue': '$valor'};
+  if (valor is num) return <String, Object?>{'doubleValue': valor};
+  return <String, Object?>{'stringValue': '$valor'};
+}
+
+/// Petición directa al emulador con `Authorization: Bearer owner`, que el
+/// emulador acepta sin evaluar `firestore.rules` (entorno de confianza).
+Future<(int, String)> _peticionEmulador(
+  String metodo,
+  String ruta, {
+  Map<String, Object?>? cuerpo,
+}) async {
+  final cliente = HttpClient();
+  try {
+    final uri = _uriDocumentoEmulador(ruta);
+    final peticion = metodo == 'PATCH'
+        ? await cliente.patchUrl(uri)
+        : await cliente.getUrl(uri);
+    peticion.headers.set(HttpHeaders.authorizationHeader, 'Bearer owner');
+    if (cuerpo != null) {
+      peticion.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      peticion.write(jsonEncode(cuerpo));
+    }
+    final respuesta = await peticion.close();
+    return (respuesta.statusCode, await utf8.decoder.bind(respuesta).join());
+  } finally {
+    cliente.close(force: true);
+  }
+}
+
+/// Siembra un documento del directorio con bypass de owner (S1.2). Es la
+/// misma forma que `tool/sembrar_directorio_emulador.dart`, que corre en el
+/// host; aquí corre en el dispositivo, así que no se invoca el script.
+///
+/// La escritura se confirma leyendo el documento de vuelta, sin esperas
+/// arbitrarias.
+Future<void> _sembrarDocumentoEmulador(
+  String ruta,
+  Map<String, Object?> campos,
+) async {
+  final camposRest = campos.map(
+    (clave, valor) => MapEntry(clave, _campoEmulador(valor)),
+  );
+  final (estado, cuerpo) = await _peticionEmulador(
+    'PATCH',
+    ruta,
+    cuerpo: <String, Object?>{'fields': camposRest},
+  );
+  if (estado != HttpStatus.ok) {
+    throw StateError('El sembrado de $ruta falló ($estado): $cuerpo');
+  }
+
+  final esperado = camposRest.map(
+    (clave, valor) => MapEntry(clave, jsonEncode(valor)),
+  );
+  for (var intento = 1; intento <= 5; intento++) {
+    final (estadoLectura, cuerpoLectura) = await _peticionEmulador('GET', ruta);
+    if (estadoLectura == HttpStatus.ok) {
+      final documento = jsonDecode(cuerpoLectura) as Map<String, Object?>;
+      final leidos = documento['fields'];
+      if (leidos is Map &&
+          esperado.entries.every(
+            (entrada) => jsonEncode(leidos[entrada.key]) == entrada.value,
+          )) {
+        return;
+      }
+    } else if (estadoLectura != HttpStatus.notFound) {
+      throw StateError(
+        'No se pudo leer $ruta al sembrar ($estadoLectura): $cuerpoLectura',
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  throw StateError('El sembrado de $ruta no se pudo confirmar por lectura.');
+}
+
+/// Directorio ficticio mínimo (S1.2, S1.4): la allowlist de administración y
+/// un receptor habilitado con nombre, institución, municipio y cargo.
+Future<void> _sembrarDirectorioEmulador({
+  required String adminUid,
+  required String receptorUid,
+}) async {
+  await _sembrarDocumentoEmulador(
+    'directorio_admin/$adminUid',
+    <String, Object?>{'activo': true},
+  );
+  await _sembrarDocumentoEmulador('receptores/$receptorUid', <String, Object?>{
+    'nombre': 'Luis Ipuana',
+    'institucion': 'IPS Uribia — ficticia',
+    'municipio': 'Uribia',
+    'cargo': 'Médico',
+    'activo': true,
+    'actualizadoEn': DateTime.now().toUtc().toIso8601String(),
+  });
 }
 
 void main() {
@@ -657,10 +765,26 @@ void main() {
     final rutaAna = p.join(directorio, 'rem_ana_$sufijo.db');
     final rutaLuis = p.join(directorio, 'rem_luis_$sufijo.db');
 
-    // Luis se habilita como receptor desde su propia cuenta.
+    // S1.5: el directorio es administrado. Una cuenta ordinaria ya no puede
+    // habilitarse a sí misma escribiendo su propio documento.
     final luisUid = await entrar(luisEmail);
     final almacenLuis = FirestoreAlmacenRemisiones(auth: auth);
-    await almacenLuis.registrarReceptor(uid: luisUid, nombre: 'Luis Ficticio');
+    await expectLater(
+      FirebaseFirestore.instance.collection('receptores').doc(luisUid).set(
+        <String, Object?>{
+          'nombre': 'Luis Ficticio',
+          'institucion': 'Auto-habilitada — no permitida',
+          'activo': true,
+        },
+      ),
+      throwsA(
+        isA<FirebaseException>().having(
+          (error) => error.code,
+          'code',
+          'permission-denied',
+        ),
+      ),
+    );
     await auth.cerrarSesion();
 
     // Ana crea ficha/evaluación y las sube.
@@ -671,6 +795,12 @@ void main() {
     repo = Repositorio();
     await repo.contarNinos();
     anaUid = await entrar(anaEmail);
+
+    // S1.1/S1.2: el directorio llega sembrado desde el entorno de confianza
+    // (bypass de owner), no desde una cuenta de la app. Ana solo actúa como
+    // UID de referencia para la allowlist del emulador.
+    await _sembrarDirectorioEmulador(adminUid: anaUid, receptorUid: luisUid);
+
     final idNino = await repo.insertarNino(
       Nino(
         nombres: 'Ana',

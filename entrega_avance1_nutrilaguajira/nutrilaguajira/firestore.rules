@@ -21,6 +21,16 @@ service cloud.firestore {
       return autenticado() && request.auth.uid == uid;
     }
 
+    // Autoridad del directorio del piloto: documento allowlist
+    // `directorio_admin/{uid}` con `{activo: true}`. Se siembra desde un
+    // entorno de confianza (fixtures del emulador con bypass de owner), no
+    // desde la app. Ninguna cuenta ordinaria puede escribirlo.
+    function esAdminDirectorio() {
+      return autenticado()
+             && exists(/databases/$(database)/documents/directorio_admin/$(request.auth.uid))
+             && get(/databases/$(database)/documents/directorio_admin/$(request.auth.uid)).data.activo == true;
+    }
+
     // Caso 4: cada promotor solo puede leer y escribir dentro de su carpeta.
     // La ruta incluye el UID, así que extraer el APK no da acceso a otros.
     match /promotores/{uid}/{document=**} {
@@ -39,15 +49,18 @@ service cloud.firestore {
                             && resource.data.promotorUid == request.auth.uid;
     }
 
-    // Receptores mínimos habilitados. Cada cuenta se habilita a sí misma; el
-    // resto de usuarios autenticados solo puede leer nombre/estado para elegir
-    // un destinatario. No es un directorio institucional completo.
+    // Directorio administrado de receptores: lo mantiene el equipo del piloto
+    // y reemplaza la auto-habilitación. Cualquier cuenta autenticada puede
+    // leerlo para elegir un destinatario, pero solo un administrador del
+    // directorio crea, modifica o da de baja un receptor. Así una cuenta
+    // ordinaria no puede concederse habilitación ni cambiar su institución.
     match /receptores/{uid} {
       allow read: if autenticado();
-      allow create, update: if autenticado()
-                            && request.auth.uid == uid
-                            && request.resource.data.activo == true;
-      allow delete: if false;
+      allow create, update: if esAdminDirectorio()
+                            && request.resource.data.nombre is string
+                            && request.resource.data.institucion is string
+                            && request.resource.data.institucion.size() > 0;
+      allow delete: if esAdminDirectorio();
     }
 
     // Remisión de una evaluación concreta. Ana (emisora) crea y lee su

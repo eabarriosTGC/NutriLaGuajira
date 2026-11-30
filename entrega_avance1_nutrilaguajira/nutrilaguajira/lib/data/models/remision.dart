@@ -291,23 +291,52 @@ class Remision {
   );
 }
 
-/// Receptor habilitado para recibir remisiones.
+/// Receptor del directorio del piloto: cuenta habilitada por el equipo
+/// administrador para recibir remisiones (S1.1).
+///
+/// [institucion] es obligatoria en el contrato del servidor; las filas legadas
+/// (esquema v10) quedan con cadena vacía y no muestran segunda línea en el
+/// selector. Las cuentas ordinarias no pueden escribir este documento: lo
+/// mantiene el directorio administrado (`directorio_admin/{uid}`).
 class ReceptorHabilitado {
   const ReceptorHabilitado({
     required this.uid,
     required this.nombre,
+    this.institucion = '',
+    this.cargo,
+    this.municipio,
     this.activo = true,
     this.actualizadoEn,
   });
 
   final String uid;
   final String nombre;
+  final String institucion;
+  final String? cargo;
+  final String? municipio;
   final bool activo;
   final DateTime? actualizadoEn;
+
+  /// Segunda línea del selector: `institución · municipio · cargo`.
+  ///
+  /// Omite los datos ausentes para no dejar un separador colgando. Un receptor
+  /// sin institución (fila anterior al directorio) no muestra segunda línea.
+  String get etiquetaSecundaria {
+    final institucionLimpia = institucion.trim();
+    if (institucionLimpia.isEmpty) return '';
+    return <String>[
+      institucionLimpia,
+      if ((municipio ?? '').trim().isNotEmpty) municipio!.trim(),
+      if ((cargo ?? '').trim().isNotEmpty) cargo!.trim(),
+    ].join(' · ');
+  }
 
   Map<String, Object?> toMap() => {
     'uid': uid,
     'nombre': nombre,
+    'institucion': institucion,
+    'cargo': cargo,
+    'municipio': municipio,
     'activo': activo ? 1 : 0,
     'actualizado_en': (actualizadoEn ?? DateTime.now()).toIso8601String(),
   };
@@ -316,6 +345,9 @@ class ReceptorHabilitado {
       ReceptorHabilitado(
         uid: map['uid'] as String,
         nombre: map['nombre'] as String,
+        institucion: map['institucion'] as String? ?? '',
+        cargo: map['cargo'] as String?,
+        municipio: map['municipio'] as String?,
         activo: ((map['activo'] as num?)?.toInt() ?? 1) == 1,
         actualizadoEn: map['actualizado_en'] == null
             ? null
@@ -328,6 +360,9 @@ class ReceptorHabilitado {
   ) => ReceptorHabilitado(
     uid: uid,
     nombre: data['nombre'] as String? ?? uid,
+    institucion: data['institucion'] as String? ?? '',
+    cargo: data['cargo'] as String?,
+    municipio: data['municipio'] as String?,
     activo: data['activo'] == true,
     actualizadoEn: data['actualizadoEn'] == null
         ? null
@@ -336,6 +371,9 @@ class ReceptorHabilitado {
 
   Map<String, Object?> toFirestore() => {
     'nombre': nombre,
+    'institucion': institucion,
+    'cargo': cargo,
+    'municipio': municipio,
     'activo': activo,
     'actualizadoEn': (actualizadoEn ?? DateTime.now()).toIso8601String(),
   };

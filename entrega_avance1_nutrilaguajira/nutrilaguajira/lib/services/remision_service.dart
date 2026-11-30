@@ -22,7 +22,6 @@ abstract class AlmacenRemisiones {
     required String receptorNombre,
     required DateTime momento,
   });
-  Future<void> registrarReceptor({required String uid, required String nombre});
   Future<List<ReceptorHabilitado>> leerReceptores();
 }
 
@@ -130,18 +129,6 @@ class FirestoreAlmacenRemisiones implements AlmacenRemisiones {
         ...cambios,
       });
     });
-  }
-
-  @override
-  Future<void> registrarReceptor({
-    required String uid,
-    required String nombre,
-  }) async {
-    await _firestore.collection('receptores').doc(uid).set(<String, Object?>{
-      'nombre': nombre,
-      'activo': true,
-      'actualizadoEn': DateTime.now().toIso8601String(),
-    }, SetOptions(merge: true));
   }
 
   @override
@@ -512,35 +499,8 @@ class RemisionService {
     );
   }
 
-  /// Habilita la cuenta activa como receptora. Es explícito y mínimo.
-  Future<ResultadoRemisiones> registrarReceptorActual({
-    required String uid,
-    required String nombre,
-  }) async {
-    if (_almacen.uid != uid || !_sesionFirebase) {
-      return const ResultadoRemisiones(
-        exito: false,
-        omitido: true,
-        errorRecuperable: true,
-        detalle: 'Sin sesión Firebase para habilitar la recepción.',
-      );
-    }
-    try {
-      await _almacen.registrarReceptor(uid: uid, nombre: nombre);
-      return const ResultadoRemisiones(
-        exito: true,
-        detalle: 'Cuenta habilitada para recibir remisiones.',
-      );
-    } catch (error) {
-      return ResultadoRemisiones(
-        exito: false,
-        errorRecuperable: true,
-        detalle: 'No se pudo habilitar la recepción: $error',
-      );
-    }
-  }
-
-  /// Receptores habilitados, con caché local para consultas sin red.
+  /// Receptores del directorio administrado, con caché local para consultas
+  /// sin red. La caché conserva institución, municipio y cargo.
   Future<List<ReceptorHabilitado>> listarReceptores({
     bool actualizar = true,
   }) async {

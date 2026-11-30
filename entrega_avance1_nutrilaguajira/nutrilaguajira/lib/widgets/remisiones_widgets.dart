@@ -74,8 +74,9 @@ class _RemisionEvaluacionCardState extends State<RemisionEvaluacionCard> {
           .toList();
       if (disponibles.isEmpty) {
         _avisar(
-          'No hay receptores habilitados. La otra persona debe abrir su '
-          'bandeja y habilitarse primero.',
+          'El directorio del piloto todavía no tiene receptores habilitados. '
+          'Lo administra el equipo del piloto: pide que habiliten a la '
+          'persona que debe recibir la remisión.',
         );
         return;
       }
@@ -87,7 +88,7 @@ class _RemisionEvaluacionCardState extends State<RemisionEvaluacionCard> {
             for (final receptor in disponibles)
               SimpleDialogOption(
                 onPressed: () => Navigator.of(context).pop(receptor),
-                child: Text(receptor.nombre),
+                child: _OpcionReceptor(receptor: receptor),
               ),
           ],
         ),
@@ -248,6 +249,39 @@ class _RemisionEvaluacionCardState extends State<RemisionEvaluacionCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Opción del selector de destinatarios (S1.4): nombre en primer plano y, en
+/// segunda línea, `institución · municipio · cargo` para distinguir receptores
+/// con el mismo nombre. Un receptor sin institución muestra solo el nombre.
+class _OpcionReceptor extends StatelessWidget {
+  const _OpcionReceptor({required this.receptor});
+
+  final ReceptorHabilitado receptor;
+
+  @override
+  Widget build(BuildContext context) {
+    final esquema = Theme.of(context).colorScheme;
+    final secundaria = receptor.etiquetaSecundaria;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          receptor.nombre,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        if (secundaria.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              secundaria,
+              style: TextStyle(fontSize: 12, color: esquema.onSurfaceVariant),
+            ),
+          ),
+      ],
     );
   }
 }

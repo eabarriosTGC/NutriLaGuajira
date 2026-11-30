@@ -40,13 +40,6 @@ class _ServicioFalso extends RemisionService {
   int creaciones = 0;
 
   @override
-  Future<ResultadoRemisiones> registrarReceptorActual({
-    required String uid,
-    required String nombre,
-  }) async =>
-      const ResultadoRemisiones(exito: true, detalle: 'Receptor habilitado.');
-
-  @override
   Future<ResultadoRemisiones> enviarPendientesEmisor(String emisorUid) async =>
       const ResultadoRemisiones(exito: true, detalle: 'Sin pendientes.');
 
