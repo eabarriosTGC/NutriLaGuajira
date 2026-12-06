@@ -8,20 +8,46 @@ import 'reportes_screen.dart';
 import 'seleccion_nino_screen.dart';
 
 class JornadaScreen extends StatefulWidget {
-  const JornadaScreen({super.key});
+  const JornadaScreen({super.key, this.repo});
+
+  /// Inyectable para pruebas; por defecto usa el repositorio de la app.
+  final Repositorio? repo;
 
   @override
   State<JornadaScreen> createState() => _JornadaScreenState();
 }
 
 class _JornadaScreenState extends State<JornadaScreen> {
-  DateTime _dia = DateTime.now();
-  late Future<ResumenJornada> _datos = AppServices.repo.resumenJornada(_dia);
+  Repositorio get _repo => widget.repo ?? AppServices.repo;
+
+  /// Día mostrado, normalizado a medianoche. Se recalcula en cada carga para
+  /// que "hoy" no quede congelado si la pantalla vive más allá de la
+  /// medianoche.
+  DateTime _dia = _hoy();
+
+  late Future<ResumenJornada> _datos = _repo.resumenJornada(_dia);
+
+  static DateTime _hoy() {
+    final ahora = DateTime.now();
+    return DateTime(ahora.year, ahora.month, ahora.day);
+  }
+
+  static bool _esElMismoDia(DateTime uno, DateTime otro) =>
+      uno.year == otro.year && uno.month == otro.month && uno.day == otro.day;
 
   void _actualizar() {
     setState(() {
-      _dia = DateTime.now();
-      _datos = AppServices.repo.resumenJornada(_dia);
+      _dia = _hoy();
+      _datos = _repo.resumenJornada(_dia);
+    });
+  }
+
+  /// Recarga en cuanto la fecha del teléfono deja de coincidir con la que se
+  /// está mostrando, sin esperar a que alguien toque "Actualizar".
+  void _revisarCambioDeDia() {
+    if (_esElMismoDia(_dia, _hoy())) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _actualizar();
     });
   }
 
@@ -33,6 +59,7 @@ class _JornadaScreenState extends State<JornadaScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _revisarCambioDeDia();
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mi jornada'),
@@ -104,6 +131,10 @@ class _JornadaScreenState extends State<JornadaScreen> {
               ListTile(
                 title: const Text('Pendientes de envío'),
                 trailing: Text('${r.porEnviar}'),
+              ),
+              ListTile(
+                title: const Text('Enviadas, sin acuse todavía'),
+                trailing: Text('${r.sinConfirmar}'),
               ),
               ListTile(
                 title: const Text('Con recepción confirmada'),

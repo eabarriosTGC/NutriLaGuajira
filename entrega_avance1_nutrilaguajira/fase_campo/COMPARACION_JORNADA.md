@@ -15,9 +15,11 @@ que realmente solicita la brigada. Anotar versión de app, equipo y fecha.
    de prueba. Debe contar un niño y dos mediciones. Abrir el reporte del día
    y generar el CSV. En papel, producir el consolidado que pide coordinación.
    En ambos casos, anotar campos que todavía haya que copiar a otra plantilla.
-4. Remisiones. Registrar por separado espera de señal y espera de acuse. La
-   cifra de recepción confirmada refleja el último estado disponible de las
-   remisiones creadas ese día por la cuenta en este equipo.
+4. Remisiones. Registrar por separado espera de señal (Pendientes de envío) y
+   espera de acuse (Enviadas, sin acuse todavía). La cifra de recepción
+   confirmada refleja el último estado disponible de las remisiones creadas ese
+   día por la cuenta en este equipo. Los tres grupos deben sumar el total de
+   remisiones creadas ese día: si no suman, hay un estado sin clasificar.
 
 | Participante (código) | Método | Etapa | Minutos activos | Minutos de espera | Datos transcritos otra vez | Ayudas o errores |
 |---|---|---|---:|---:|---:|---|

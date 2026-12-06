@@ -221,6 +221,7 @@ void main() {
         ninos: 1,
         mediciones: 2,
         porEnviar: 1,
+        sinConfirmar: 1,
         recibidas: 1,
       ));
       repo.establecerAutor('luis');
@@ -230,8 +231,84 @@ void main() {
         ninos: 0,
         mediciones: 0,
         porEnviar: 0,
+        sinConfirmar: 0,
         recibidas: 0,
       ));
+    },
+  );
+
+  test(
+    'Jornada reparte todas las remisiones del día en un solo grupo',
+    () async {
+      final dia = DateTime(2026, 12, 6);
+      final nino = await crearNino(repo, autor: 'ana', documento: 'B');
+      final combinaciones = [
+        (EstadoRemision.pendiente, false), // no salió del teléfono
+        (EstadoRemision.pendiente, true), // salió, sin acuse
+        (EstadoRemision.recibida, true), // acuse confirmado
+        (EstadoRemision.recibida, false), // acuse recibido y aún sin subir
+      ];
+      for (final (indice, (estado, sincronizada)) in combinaciones.indexed) {
+        await repo.insertarRemision(
+          Remision(
+            uuid: 'r-$indice',
+            evaluacionUuid: 'e-$indice',
+            ninoUuid: nino.uuid!,
+            emisorUid: 'ana',
+            receptorUid: 'luis',
+            creadaEn: dia.add(Duration(hours: indice)),
+            estado: estado,
+            sincronizada: sincronizada,
+            ninoNombre: 'Caso B',
+            comunidad: 'Demo',
+            fechaEvaluacion: dia,
+          ),
+        );
+      }
+      final r = await repo.resumenJornada(dia);
+      // Cada grupo se afirma por separado: sumar no alcanza, porque un grupo
+      // mal clasificado seguiría cuadrando el total.
+      expect(r.porEnviar, 2, reason: 'pendiente sin subir y recibida sin subir');
+      expect(r.sinConfirmar, 1, reason: 'salió del teléfono y no hay acuse');
+      expect(r.recibidas, 1, reason: 'acuse confirmado');
+      expect(
+        r.porEnviar + r.sinConfirmar + r.recibidas,
+        combinaciones.length,
+        reason: 'toda remisión del día cae en exactamente un grupo',
+      );
+    },
+  );
+
+  test(
+    'Jornada respeta el día civil local con filas guardadas en UTC',
+    () async {
+      final dia = DateTime(2026, 12, 6);
+      final nino = await crearNino(repo, autor: 'ana', documento: 'C');
+      // 22:00 local del 6 de diciembre, guardada como UTC ('Z').
+      await crearEvaluacion(
+        repo,
+        nino,
+        fechaIso: DateTime(2026, 12, 6, 22).toUtc().toIso8601String(),
+        clasificacion: 'VERDE',
+        color: 'verde',
+      );
+      // 23:00 local del 6, guardada como hora local (sin zona).
+      await crearEvaluacion(
+        repo,
+        nino,
+        fechaIso: DateTime(2026, 12, 6, 23).toIso8601String(),
+        clasificacion: 'VERDE',
+        color: 'verde',
+      );
+      // 02:00 local del 7: no pertenece al 6 en ninguna representación.
+      await crearEvaluacion(
+        repo,
+        nino,
+        fechaIso: DateTime(2026, 12, 7, 2).toIso8601String(),
+        clasificacion: 'VERDE',
+        color: 'verde',
+      );
+      expect((await repo.resumenJornada(dia)).mediciones, 2);
     },
   );
 

@@ -765,15 +765,31 @@ class Repositorio {
   }
 
   /// Instantánea local. Las remisiones se agrupan por el día de su creación.
+  ///
+  /// El día civil se filtra por rango (`>= inicio AND < fin`) en lugar de
+  /// normalizar la columna con `date(fecha,'localtime')`: esa función anulaba
+  /// `idx_eval_fecha` y forzaba un recorrido completo de la tabla. Como las
+  /// filas locales se guardan en ISO sin zona y las recuperadas de la nube en
+  /// ISO UTC (`…Z`), el rango se aplica dos veces con los mismos dos límites
+  /// expresados en cada forma, y el sufijo del valor decide cuál corresponde.
   Future<ResumenJornada> resumenJornada(DateTime dia) async {
     final uid = autorActual;
     if (uid == null) throw StateError('Se necesita una cuenta activa.');
-    final fecha = dia.toLocal().toIso8601String().substring(0, 10);
     final base = await _base;
-    // Los registros locales usan ISO sin zona y los recuperados pueden usar UTC.
-    String diaLocal(String columna) =>
-        "CASE WHEN substr($columna, -1) = 'Z' THEN date($columna,'localtime') "
-        "ELSE substr($columna, 1, 10) END";
+
+    final inicio = DateTime(dia.year, dia.month, dia.day);
+    final fin = inicio.add(const Duration(days: 1));
+    // Límites locales como fecha sola: comparan bien tanto con ISO completo
+    // como con una fecha sin hora, que es el otro formato que puede aparecer.
+    final inicioLocal = inicio.toIso8601String().substring(0, 10);
+    final finLocal = fin.toIso8601String().substring(0, 10);
+    // Mismo día civil visto en UTC, para las filas que llegaron de la nube.
+    final inicioUtc = inicio.toUtc().toIso8601String();
+    final finUtc = fin.toUtc().toIso8601String();
+
+    String diaDe(String columna) =>
+        '(($columna >= ? AND $columna < ? AND substr($columna, -1) <> \'Z\') '
+        'OR ($columna >= ? AND $columna < ? AND substr($columna, -1) = \'Z\'))';
 
     final filas = await base.rawQuery(
       '''
@@ -782,12 +798,26 @@ class Repositorio {
         (SELECT count(*) FROM evaluaciones WHERE autor_uid = ? AND sincronizado = 0) AS pendientes,
         visitas.*, envios.*
       FROM (SELECT count(DISTINCT nino_id) AS ninos, count(*) AS mediciones
-            FROM evaluaciones WHERE autor_uid = ? AND ${diaLocal('fecha')} = ?) visitas
-      CROSS JOIN (SELECT count(CASE WHEN estado = 'PENDIENTE' AND sincronizada = 0 THEN 1 END) AS porEnviar,
-                         count(CASE WHEN estado = 'RECIBIDA' AND sincronizada = 1 THEN 1 END) AS recibidas
-                  FROM remisiones WHERE emisor_uid = ? AND ${diaLocal('creada_en')} = ?) envios
+            FROM evaluaciones WHERE autor_uid = ? AND ${diaDe('fecha')}) visitas
+      CROSS JOIN (SELECT count(CASE WHEN sincronizada = 0 THEN 1 END) AS porEnviar,
+                         count(CASE WHEN sincronizada <> 0 AND estado <> 'RECIBIDA' THEN 1 END) AS sinConfirmar,
+                         count(CASE WHEN estado = 'RECIBIDA' AND sincronizada <> 0 THEN 1 END) AS recibidas
+                  FROM remisiones WHERE emisor_uid = ? AND ${diaDe('creada_en')}) envios
     ''',
-      [uid, uid, uid, fecha, uid, fecha],
+      <Object?>[
+        uid,
+        uid,
+        uid,
+        inicioLocal,
+        finLocal,
+        inicioUtc,
+        finUtc,
+        uid,
+        inicioLocal,
+        finLocal,
+        inicioUtc,
+        finUtc,
+      ],
     );
     final r = filas.single;
     return (
@@ -796,6 +826,7 @@ class Repositorio {
       ninos: r['ninos'] as int,
       mediciones: r['mediciones'] as int,
       porEnviar: r['porEnviar'] as int,
+      sinConfirmar: r['sinConfirmar'] as int,
       recibidas: r['recibidas'] as int,
     );
   }
@@ -1228,5 +1259,6 @@ typedef ResumenJornada = ({
   int ninos,
   int mediciones,
   int porEnviar,
+  int sinConfirmar,
   int recibidas,
 });
