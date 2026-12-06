@@ -764,6 +764,42 @@ class Repositorio {
     return filas.map(EvaluacionReporte.fromMap).toList();
   }
 
+  /// Instantánea local. Las remisiones se agrupan por el día de su creación.
+  Future<ResumenJornada> resumenJornada(DateTime dia) async {
+    final uid = autorActual;
+    if (uid == null) throw StateError('Se necesita una cuenta activa.');
+    final fecha = dia.toLocal().toIso8601String().substring(0, 10);
+    final base = await _base;
+    // Los registros locales usan ISO sin zona y los recuperados pueden usar UTC.
+    String diaLocal(String columna) =>
+        "CASE WHEN substr($columna, -1) = 'Z' THEN date($columna,'localtime') "
+        "ELSE substr($columna, 1, 10) END";
+
+    final filas = await base.rawQuery(
+      '''
+      SELECT
+        (SELECT count(*) FROM ninos WHERE autor_uid = ?) AS fichas,
+        (SELECT count(*) FROM evaluaciones WHERE autor_uid = ? AND sincronizado = 0) AS pendientes,
+        visitas.*, envios.*
+      FROM (SELECT count(DISTINCT nino_id) AS ninos, count(*) AS mediciones
+            FROM evaluaciones WHERE autor_uid = ? AND ${diaLocal('fecha')} = ?) visitas
+      CROSS JOIN (SELECT count(CASE WHEN estado = 'PENDIENTE' AND sincronizada = 0 THEN 1 END) AS porEnviar,
+                         count(CASE WHEN estado = 'RECIBIDA' AND sincronizada = 1 THEN 1 END) AS recibidas
+                  FROM remisiones WHERE emisor_uid = ? AND ${diaLocal('creada_en')} = ?) envios
+    ''',
+      [uid, uid, uid, fecha, uid, fecha],
+    );
+    final r = filas.single;
+    return (
+      fichas: r['fichas'] as int,
+      pendientes: r['pendientes'] as int,
+      ninos: r['ninos'] as int,
+      mediciones: r['mediciones'] as int,
+      porEnviar: r['porEnviar'] as int,
+      recibidas: r['recibidas'] as int,
+    );
+  }
+
   Future<int> contarNinos() async {
     final base = await _base;
     final filtro = _filtroVisible('autor_uid');
@@ -1185,3 +1221,12 @@ class Repositorio {
     return filas.map(CurvaReferencia.fromMap).toList();
   }
 }
+
+typedef ResumenJornada = ({
+  int fichas,
+  int pendientes,
+  int ninos,
+  int mediciones,
+  int porEnviar,
+  int recibidas,
+});

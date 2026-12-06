@@ -6,6 +6,7 @@ import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
 import 'package:nutrilaguajira/data/models/alerta_pendiente.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
+import 'package:nutrilaguajira/data/models/remision.dart';
 import 'package:nutrilaguajira/data/repositorio.dart';
 import 'package:nutrilaguajira/services/conectividad_service.dart';
 import 'package:nutrilaguajira/services/firestore_almacen.dart';
@@ -173,6 +174,66 @@ void main() {
     );
     return (await repo.evaluacionPorId(id))!;
   }
+
+  test(
+    'Jornada distingue visitas, niños, envío y acuse por cuenta y día',
+    () async {
+      final dia = DateTime(2026, 12, 6);
+      final nino = await crearNino(repo, autor: 'ana', documento: 'A');
+      for (final fecha in [
+        dia,
+        dia.add(const Duration(hours: 12)),
+        DateTime(2026, 12, 7),
+      ]) {
+        await crearEvaluacion(
+          repo,
+          nino,
+          fechaIso: fecha.toIso8601String(),
+          clasificacion: 'VERDE',
+          color: 'verde',
+        );
+      }
+      for (final (id, estado, sync, fecha) in [
+        ('pendiente', EstadoRemision.pendiente, false, dia),
+        ('enviada', EstadoRemision.pendiente, true, dia),
+        ('confirmada', EstadoRemision.recibida, true, dia),
+        ('anterior', EstadoRemision.recibida, true, DateTime(2026, 12, 5)),
+      ]) {
+        await repo.insertarRemision(
+          Remision(
+            uuid: id,
+            evaluacionUuid: id,
+            ninoUuid: nino.uuid!,
+            emisorUid: 'ana',
+            receptorUid: 'luis',
+            creadaEn: fecha,
+            estado: estado,
+            sincronizada: sync,
+            ninoNombre: 'Caso A',
+            comunidad: 'Demo',
+            fechaEvaluacion: fecha,
+          ),
+        );
+      }
+      expect(await repo.resumenJornada(dia), (
+        fichas: 1,
+        pendientes: 3,
+        ninos: 1,
+        mediciones: 2,
+        porEnviar: 1,
+        recibidas: 1,
+      ));
+      repo.establecerAutor('luis');
+      expect(await repo.resumenJornada(dia), (
+        fichas: 0,
+        pendientes: 0,
+        ninos: 0,
+        mediciones: 0,
+        porEnviar: 0,
+        recibidas: 0,
+      ));
+    },
+  );
 
   FirestoreStrategy estrategia(
     _AlmacenControlado almacen, {

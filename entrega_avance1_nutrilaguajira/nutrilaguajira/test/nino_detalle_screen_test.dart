@@ -63,6 +63,39 @@ class _RepoFichaFalso extends Repositorio {
 }
 
 void main() {
+  testWidgets(
+    'nueva medición abre campos vacíos y cancelar conserva la ficha',
+    (tester) async {
+      final repo = _RepoFichaFalso(
+        evaluaciones: [_evaluacion(1), _evaluacion(2)],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NinoDetalleScreen(nino: _nino, repo: repo),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final nueva = find.text('Nueva medición');
+      await tester.ensureVisible(nueva);
+      await tester.tap(nueva);
+      await tester.pumpAndSettle();
+      for (final key in ['campo-peso', 'campo-talla', 'campo-muac']) {
+        final campo = find.byKey(Key(key));
+        await tester.ensureVisible(campo);
+        final editable = find.descendant(
+          of: campo,
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(editable).controller.text, isEmpty);
+      }
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Ficha del niño'), findsOneWidget);
+      expect(repo.evaluaciones, hasLength(2));
+      expect(find.text('Visita guardada en este teléfono'), findsNothing);
+    },
+  );
+
   testWidgets('la ficha muestra el nombre del niño y los tres bloques', (
     tester,
   ) async {
