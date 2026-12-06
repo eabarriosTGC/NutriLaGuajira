@@ -30,7 +30,11 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
   }
 
   void _recargar() {
-    setState(() => _futuro = AppServices.repo.listarNinos());
+    // Bloque, no flecha: una flecha devuelve el Future de la asignación y
+    // `setState` aborta la recarga en debug.
+    setState(() {
+      _futuro = AppServices.repo.listarNinos();
+    });
   }
 
   Future<void> _nuevoInfante() async {

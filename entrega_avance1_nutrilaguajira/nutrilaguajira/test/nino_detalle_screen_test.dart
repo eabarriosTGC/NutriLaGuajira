@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/data/models/alerta_pendiente.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
+import 'package:nutrilaguajira/data/models/remision.dart';
 import 'package:nutrilaguajira/data/repositorio.dart';
 import 'package:nutrilaguajira/screens/nino_detalle_screen.dart';
 import 'package:nutrilaguajira/theme/tema.dart';
@@ -39,10 +40,11 @@ Evaluacion _evaluacion(int id) => Evaluacion(
 );
 
 class _RepoFichaFalso extends Repositorio {
-  _RepoFichaFalso({this.evaluaciones, this.error});
+  _RepoFichaFalso({this.evaluaciones, this.error, this.nino});
 
   final List<Evaluacion>? evaluaciones;
   final Object? error;
+  final Nino? nino;
   int consultasNino = 0;
 
   @override
@@ -58,13 +60,84 @@ class _RepoFichaFalso extends Repositorio {
   @override
   Future<Nino?> ninoPorId(int id) async {
     consultasNino++;
-    return _nino;
+    return nino ?? _nino;
   }
+
+  @override
+  Future<List<Remision>> remisionesPorNino(
+    String ninoUuid, {
+    String? emisorUid,
+  }) async => <Remision>[
+    Remision(
+      uuid: 'rem-1',
+      evaluacionUuid: 'eval-1',
+      ninoUuid: ninoUuid,
+      emisorUid: emisorUid ?? 'uid-ana',
+      receptorUid: 'uid-luis',
+      creadaEn: DateTime(2026, 12, 6, 10),
+      estado: EstadoRemision.pendiente,
+      sincronizada: false,
+      ninoNombre: 'José Ángel Epieyú Uriana',
+      comunidad: 'Ranchería El Cardón',
+      fechaEvaluacion: DateTime(2026, 12, 6, 10),
+    ),
+  ];
 }
 
 void main() {
   testWidgets(
-    'nueva medición abre campos vacíos y cancelar conserva la ficha',
+    'actualizar el estado de una remisión recarga la ficha sin excepción',
+    (tester) async {
+      // Regresión: `setState(() => _futuro = _cargar())` devolvía el Future de
+      // la asignación y Flutter abortaba con "setState() callback argument
+      // returned a Future", dejando la ficha con los datos viejos.
+      final conRemision = Nino(
+        id: 7,
+        uuid: 'nino-uuid-1',
+        autorUid: 'uid-ana',
+        nombres: 'José Ángel',
+        apellidos: 'Epieyú Uriana',
+        documento: 'TI-1001',
+        fechaNacimiento: DateTime(2024, 9, 15),
+        sexo: 'M',
+        tutor: 'María Uriana',
+        comunidad: 'Ranchería El Cardón',
+        createdAt: DateTime(2026, 1, 1),
+      );
+      final repo = _RepoFichaFalso(
+        evaluaciones: [_evaluacion(1)],
+        nino: conRemision,
+      );
+      // Superficie alta: la tarjeta de remisiones vive abajo y la lista
+      // construye sus hijos de forma perezosa.
+      tester.view.physicalSize = const Size(1000, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      await tester.pumpWidget(
+        MaterialApp(home: NinoDetalleScreen(nino: conRemision, repo: repo)),
+      );
+      await tester.pumpAndSettle();
+      expect(repo.consultasNino, 1);
+
+      final actualizar = find.byTooltip('Actualizar estado');
+      expect(actualizar, findsOneWidget);
+      await tester.tap(actualizar);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        repo.consultasNino,
+        2,
+        reason: 'la ficha tiene que volver a leer el niño desde la base',
+      );
+    },
+  );
+
+  testWidgets(
+      'nueva medición abre campos vacíos y cancelar conserva la ficha',
     (tester) async {
       final repo = _RepoFichaFalso(
         evaluaciones: [_evaluacion(1), _evaluacion(2)],

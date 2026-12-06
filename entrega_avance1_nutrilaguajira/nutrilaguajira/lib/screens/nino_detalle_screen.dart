@@ -85,7 +85,13 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
       }
     }
     if (!mounted) return;
-    setState(() => _futuro = _cargar());
+    // Cuerpo con bloque, no flecha: `setState(() => _futuro = _cargar())`
+    // devuelve el Future de la asignación y Flutter aborta con
+    // "Instead of performing asynchronous work inside a call to setState()",
+    // dejando la pantalla con los datos viejos.
+    setState(() {
+      _futuro = _cargar();
+    });
   }
 
   Future<void> _nuevaMedicion(Nino nino) async {
@@ -95,7 +101,9 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
       ),
     );
     if (!mounted || guardada != true) return;
-    setState(() => _futuro = _cargar());
+    setState(() {
+      _futuro = _cargar();
+    });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Visita guardada en este teléfono')),
     );
