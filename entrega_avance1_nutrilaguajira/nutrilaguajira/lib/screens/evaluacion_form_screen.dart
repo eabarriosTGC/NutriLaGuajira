@@ -17,9 +17,15 @@ import 'resultado_screen.dart';
 /// No pide la fecha: usa la fecha y hora del dispositivo en el momento de
 /// guardar (requisito del Avance 1: registro offline con hora local).
 class EvaluacionFormScreen extends StatefulWidget {
-  const EvaluacionFormScreen({super.key, required this.nino, this.ahora});
+  const EvaluacionFormScreen({
+    super.key,
+    required this.nino,
+    this.ahora,
+    this.volverAFicha = false,
+  });
 
   final Nino nino;
+  final bool volverAFicha;
 
   /// Inyectable para pruebas; por defecto usa DateTime.now().
   final DateTime? ahora;
@@ -162,6 +168,10 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
 
       if (!mounted) return;
 
+      if (widget.volverAFicha) {
+        Navigator.of(context).pop(true);
+        return;
+      }
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
           builder: (_) => ResultadoScreen(

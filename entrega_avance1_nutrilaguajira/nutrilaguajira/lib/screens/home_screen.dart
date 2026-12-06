@@ -14,6 +14,7 @@ import 'alertas_screen.dart';
 import 'configuracion_screen.dart';
 import 'historial_screen.dart';
 import 'login_screen.dart';
+import 'jornada_screen.dart';
 import 'mapa_riesgo_screen.dart';
 import 'remisiones_screen.dart';
 import 'reportes_screen.dart';
@@ -211,6 +212,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 24),
                   // 6. Menú de módulos (S5.1). "Nuevo Tamizaje" no se repite:
                   // ya es el acceso rápido destacado de arriba (S5.2.3).
+                  BotonMenu(
+                    icono: Icons.today_outlined,
+                    titulo: 'Mi jornada',
+                    descripcion: 'Preparar el teléfono y ver el resumen de hoy',
+                    onTap: () => _abrir(const JornadaScreen()),
+                  ),
+                  const SizedBox(height: 14),
                   BotonMenu(
                     icono: Icons.history,
                     titulo: 'Historial',

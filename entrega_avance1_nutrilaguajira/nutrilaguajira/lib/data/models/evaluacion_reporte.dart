@@ -89,7 +89,7 @@ class EvaluacionReporte {
         fechaNacimiento: DateTime.parse(map['fecha_nacimiento'] as String),
         sexo: (map['sexo'] as String).toUpperCase(),
         rancheria: map['rancheria'] as String,
-        fechaEvaluacion: DateTime.parse(map['fecha_evaluacion'] as String),
+        fechaEvaluacion: DateTime.parse(map['fecha_evaluacion'] as String).toLocal(),
         pesoKg: (map['peso_kg'] as num).toDouble(),
         tallaCm: (map['talla_cm'] as num).toDouble(),
         perimetroBraquialCm: (map['muac_cm'] as num).toDouble(),

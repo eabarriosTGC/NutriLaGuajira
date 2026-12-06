@@ -11,7 +11,9 @@ import 'nino_form_screen.dart';
 
 /// Paso previo al tamizaje: elegir el infante (o registrar uno nuevo).
 class SeleccionNinoScreen extends StatefulWidget {
-  const SeleccionNinoScreen({super.key});
+  const SeleccionNinoScreen({super.key, this.consultarFichas = false});
+
+  final bool consultarFichas;
 
   @override
   State<SeleccionNinoScreen> createState() => _SeleccionNinoScreenState();
@@ -19,6 +21,7 @@ class SeleccionNinoScreen extends StatefulWidget {
 
 class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
   late Future<List<Nino>> _futuro;
+  String _busqueda = '';
 
   @override
   void initState() {
@@ -58,7 +61,11 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
     final esquema = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Nuevo tamizaje')),
+      appBar: AppBar(
+        title: Text(
+          widget.consultarFichas ? 'Fichas locales' : 'Nuevo tamizaje',
+        ),
+      ),
       body: SafeArea(
         child: FutureBuilder<List<Nino>>(
           future: _futuro,
@@ -74,8 +81,8 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
               );
             }
 
-            final ninos = snapshot.data ?? const <Nino>[];
-            if (ninos.isEmpty) {
+            final disponibles = snapshot.data ?? const <Nino>[];
+            if (disponibles.isEmpty) {
               return PanelVacio(
                 icono: Icons.child_care,
                 titulo: 'Todavía no hay infantes',
@@ -90,18 +97,41 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
               );
             }
 
+            final ninos = _busqueda.isEmpty
+                ? disponibles
+                : disponibles
+                      .where(
+                        (n) =>
+                            n.nombreCompleto.toLowerCase().contains(
+                              _busqueda,
+                            ) ||
+                            n.documento.toLowerCase().contains(_busqueda),
+                      )
+                      .toList();
+
             return Column(
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '¿A quién vamos a tamizar?',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
+                  child: widget.consultarFichas
+                      ? TextField(
+                          decoration: const InputDecoration(
+                            labelText: 'Buscar por nombre o documento',
+                          ),
+                          onChanged: (texto) => setState(
+                            () => _busqueda = texto.trim().toLowerCase(),
+                          ),
+                        )
+                      : Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '¿A quién vamos a tamizar?',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ),
                 ),
+                if (ninos.isEmpty)
+                  const Text('Sin coincidencias en este teléfono'),
                 Expanded(
                   child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
@@ -135,18 +165,22 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
                             'Nacimiento: ${Fechas.corta(nino.fechaNacimiento)}',
                           ),
                           isThreeLine: true,
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'Ficha del niño',
-                                onPressed: () => _irAFicha(nino),
-                                icon: const Icon(Icons.assignment_ind),
-                              ),
-                              const Icon(Icons.chevron_right),
-                            ],
-                          ),
-                          onTap: () => _irAEvaluacion(nino),
+                          trailing: widget.consultarFichas
+                              ? const Icon(Icons.chevron_right)
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Ficha del niño',
+                                      onPressed: () => _irAFicha(nino),
+                                      icon: const Icon(Icons.assignment_ind),
+                                    ),
+                                    const Icon(Icons.chevron_right),
+                                  ],
+                                ),
+                          onTap: () => widget.consultarFichas
+                              ? _irAFicha(nino)
+                              : _irAEvaluacion(nino),
                         ),
                       );
                     },

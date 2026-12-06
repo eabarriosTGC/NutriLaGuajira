@@ -11,7 +11,9 @@ import '../widgets/componentes.dart';
 import '../widgets/linea_tiempo_nino.dart';
 import '../widgets/progreso_nutricional.dart';
 import '../widgets/remisiones_widgets.dart';
+import 'evaluacion_form_screen.dart';
 import 'evolucion_nino_screen.dart';
+import '../services/fechas.dart';
 
 /// Ficha del niño: cabecera con los datos básicos y los tres bloques que
 /// alimentan los módulos 1 (evolución), 2 (progreso) y 3 (línea de tiempo).
@@ -86,6 +88,19 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
     setState(() => _futuro = _cargar());
   }
 
+  Future<void> _nuevaMedicion(Nino nino) async {
+    final guardada = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => EvaluacionFormScreen(nino: nino, volverAFicha: true),
+      ),
+    );
+    if (!mounted || guardada != true) return;
+    setState(() => _futuro = _cargar());
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Visita guardada en este teléfono')),
+    );
+  }
+
   void _abrirEvolucion(Nino nino) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => EvolucionNinoScreen(nino: nino)),
@@ -121,6 +136,11 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
                   ultimaEvaluacion: evaluaciones.isEmpty
                       ? null
                       : evaluaciones.first,
+                ),
+                FilledButton.icon(
+                  onPressed: () => _nuevaMedicion(datos.nino),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nueva medición'),
                 ),
                 if (datos.remisiones.isNotEmpty) ...[
                   const SizedBox(height: 16),
@@ -216,6 +236,12 @@ class _CabeceraNino extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            if (ultima != null)
+              FilaDato(
+                etiqueta: 'Última visita',
+                valor: Fechas.conHora(ultima.fecha.toLocal()),
+                icono: Icons.event,
+              ),
             FilaDato(
               etiqueta: 'Edad',
               valor: '${nino.edadMeses} meses',
