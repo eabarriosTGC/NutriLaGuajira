@@ -1,147 +1,204 @@
 # NutriLaGuajira
 
-Plataforma móvil **offline-first** para el control y la alerta temprana de
-desnutrición infantil en comunidades rurales dispersas de La Guajira, Colombia.
+Aplicación móvil **offline-first** para el tamizaje nutricional infantil, el
+seguimiento de casos y la remisión de evaluaciones en comunidades rurales
+dispersas de La Guajira, Colombia.
 
-Proyecto académico — Escuela de Ingeniería de Sistemas. Metodología Scrum
-(3 sprints).
+Proyecto académico — Escuela de Ingeniería de Sistemas (Uniguajira). Es un
+prototipo en desarrollo: **SQLite en el teléfono es la fuente de verdad** y la
+nube es opcional.
 
-## Estado: Sprints 1, 2, 3 y 4 técnico completos
+## Qué hace hoy
 
-| Sprint | Entregado |
-|---|---|
-| **1** | Login local, registro de infantes/tutores, formulario antropométrico, persistencia SQLite offline e historial. |
-| **2** | Z-score Peso/Talla, semáforo (verde/amarillo/rojo), captura **opcional de GPS** (alta precisión + fallback offline) y detalle georreferenciado. |
-| **3** | **Reportes CSV/PDF** con filtros, **alertas SMS** con cola local y reintento, y **zonas en riesgo** consolidadas por ranchería. |
-| **4 (técnico, completo)** | Z **Talla/Edad** y **Peso/Edad** con tablas **OMS oficiales (LMS)**, migración de esquema v7, reportes/UI con los índices, **PDF con TTF local** (`—`, `«»`, `¿¡`) y `historial_screen` corregido. |
-| **Sincronización (2026-11)** | **Firebase Auth + Cloud Firestore** (esquema local v5): login con correo, subida por lotes de infantes y evaluaciones, alertas ROJAS en `alertas_criticas`, tarjeta de estado y reintento automático. SQLite sigue siendo la fuente de verdad. |
-
-**Calidad actual:** `flutter test` **139/139** · `flutter analyze` **0 issues** ·
-`dart format` sin cambios pendientes.
-
-## Funcionalidades
-
-- **Login local** (demo `promotor` / `demo123`).
-- **Registro** de infantes menores de 5 años y su tutor.
-- **Evaluación antropométrica**: peso, talla, MUAC y edema bilateral.
-- **Z-score Peso/Talla** con tabla **OMS 2006 (LMS)** y **semáforo** verde/amarillo/rojo.
-- **Z-scores Talla/Edad y Peso/Edad** (informativos, tablas **OMS 2006** LMS;
-  no clasifican el semáforo).
-- **Captura opcional de GPS** de la ranchería (lat/lng).
-- **Historial y detalle** de tamizajes.
-- **Reportes CSV**: filtros por fecha/comunidad/estado, UTF-8 con BOM, escape
-  RFC 4180, guardado en el sandbox y acciones Compartir/Abrir.
-- **Reportes PDF**: encabezado con filtros aplicados, resumen por semáforo,
-  casos ROJO con **Z P/T, Z T/E, Z P/E** y coordenadas; **TTF local (Roboto)**
-  que soporta `—`, `«»`, `¿¡`, tildes y ñ; pie que cita la fuente OMS; vista
-  previa.
-- **Alertas SMS**: cola local (`alertas_pendientes`), encolado automático al
-  registrar una evaluación ROJA, envío por intent `sms:?body=` (sin `SEND_SMS`)
-  y reintento de fallidas.
-- **Zonas en riesgo**: consolidado por ranchería ordenado por criticidad, con
-  detalle de los casos ROJO y copia de coordenadas.
-- **100 % sin internet** (los reportes y la cola de alertas son locales).
-
-## Instalación (APK de distribución v0.4.0-sprint4)
-
-> Release: **`v0.4.0-sprint4`** — APK firmado con clave de **release** (no debug).
-
-Descarga el APK según la arquitectura del dispositivo (build `--split-per-abi`):
-
-| APK | Dispositivos | Tamaño |
+| Módulo | Pantalla (`lib/screens/`) | Alcance |
 |---|---|---|
-| [`app-arm64-v8a-release.apk`](https://github.com/eabarriosTGC/NutriLaGuajira/releases/download/v0.4.0-sprint4/app-arm64-v8a-release.apk) | **La mayoría** de Android modernos (64 bits) | 21.4 MB |
-| [`app-armeabi-v7a-release.apk`](https://github.com/eabarriosTGC/NutriLaGuajira/releases/download/v0.4.0-sprint4/app-armeabi-v7a-release.apk) | Android de 32 bits (equipos antiguos) | 19.4 MB |
-| [`app-x86_64-release.apk`](https://github.com/eabarriosTGC/NutriLaGuajira/releases/download/v0.4.0-sprint4/app-x86_64-release.apk) | Emuladores x86_64 | 22.9 MB |
+| Tamizaje y semáforo | `evaluacion_form_screen.dart`, `resultado_screen.dart` | Peso, talla, MUAC y edema bilateral; Z Peso/Talla, Talla/Edad y Peso/Edad con tablas OMS 2006 (LMS); clasificación verde/amarillo/rojo; captura opcional de GPS de la ranchería. |
+| Detalle del tamizaje | `detalle_evaluacion_screen.dart` | Evaluación guardada, semáforo con pictogramas y acceso a la ficha del niño. |
+| Historial | `historial_screen.dart` | Tamizajes locales con filtros y detalle. |
+| Ficha del niño | `nino_detalle_screen.dart` | Progreso, línea de tiempo, lista de evaluaciones, **nueva medición** sobre la misma ficha, remisiones del caso y acceso a la evolución. |
+| Evolución con curvas OMS | `evolucion_nino_screen.dart` | Serie del niño frente a los percentiles P3/P50/P97 de la tabla local (Talla/Edad y Peso/Edad). |
+| Zonas y mapa de riesgo | `zonas_riesgo_screen.dart`, `zona_detalle_screen.dart`, `mapa_riesgo_screen.dart` | Consolidado por ranchería ordenado por criticidad y mapa (OpenStreetMap con lienzo de respaldo sin red). |
+| Remisiones | `remisiones_screen.dart` | Enviar una evaluación a otra cuenta, bandeja de recibidas y emitidas, acuse **Recibida**; la cola funciona sin red. |
+| Mi jornada | `jornada_screen.dart` | Preparación del teléfono y cierre del día: fichas locales, pendientes de subir, remisiones del día en tres grupos y exportación de las evaluaciones de hoy. |
+| Recuperar historial | `recuperar_historial_screen.dart` | Importar a SQLite las fichas y evaluaciones propias ya sincronizadas en Firestore. |
+| Reportes | `reportes_screen.dart`, `reporte_pdf_preview_screen.dart` | CSV y PDF con filtros por fecha/comunidad/estado, incluidos los tres Z-scores y las coordenadas de los casos rojos. |
+| Alertas SMS | `alertas_screen.dart` | Cola local de alertas, envío por intent `sms:?body=` y reintento de fallidas. |
+| Configuración | `configuracion_screen.dart` | Modo de alto contraste y acceso a la recuperación de historial. |
+| Acerca de | `acerca_de_screen.dart` | Versión, fuentes de las tablas y aviso normativo. |
+| Acceso y captura | `login_screen.dart`, `home_screen.dart`, `seleccion_nino_screen.dart`, `nino_form_screen.dart` | Login local o con correo, panel del promotor, búsqueda de fichas en el teléfono y registro de infantes. |
 
-Requisito: **Android 7.0 (API 24) o superior**. Firmado con clave de **release**
-propia; el keystore se guarda **fuera del repositorio** y no se publica.
+## Estado del repositorio (2026-12-06)
 
-Verificar el SHA256 (opcional):
+| Dato | Valor |
+|---|---|
+| Versión del paquete | `1.1.0+2` en `pubspec.yaml`. **No hay tag ni release con esta versión.** |
+| Rama base | `main` (sin los módulos de UI de 8 módulos, sin remisiones ni Mi jornada). |
+| Ramas de trabajo | `feat/ui-offline-8-modulos`, `feat/api-rest-remisiones`, `feat/jornada-offline`: publicadas en `origin` y **no integradas en `main`**. |
+| Etiquetas publicadas | `v0.1.0-avance1`, `v0.3.0-sprint3`, `v0.4.0-sprint4`. |
+| Esquema SQLite | `DbNutriLaGuajira.versionEsquema = 10` en `feat/jornada-offline` (la rama de UI de 8 módulos llega a 12; `main` quedó en 5). |
+| Pruebas | `flutter test` → **257 pruebas en verde** (árbol de `feat/jornada-offline`, 2026-12-06). |
+
+Las versiones del esquema no son intercambiables entre ramas: cada una trae sus
+propias migraciones y la app migra la base existente al abrir. El detalle por
+rama está en [`ESTADO.md`](ESTADO.md).
+
+## Local y nube
+
+**Siempre local (SQLite):** login demo, fichas, evaluaciones, semáforo, curvas,
+historial, ficha del niño, Mi jornada, reportes CSV/PDF, alertas SMS, zonas de
+riesgo y la cola de remisiones. La app abre y trabaja sin red.
+
+**Opcional, con cuenta Firebase y red:**
+
+- **Subida por lotes** de fichas, evaluaciones y alertas rojas a Cloud Firestore,
+  con autoría por cuenta (`autor_uid`) y **última subida confirmada** por cuenta
+  (`estado_sincronizacion`).
+- **Recuperación del historial propio** desde Firestore a SQLite, explícita
+  (Configuración o Mi jornada), con rechazo de páginas servidas desde caché.
+- **Remisiones** entre cuentas con acuse «Recibida», incluidas las que se crean
+  o confirman sin conexión.
+- **API REST de remisiones** en [`api-remisiones/`](api-remisiones/README.md)
+  para un receptor institucional (bandeja y acuse), probada con emuladores.
+
+**Nunca en la nube:** el cálculo del Z, el semáforo y la semilla de
+demostración. Firestore es transporte, no motor de decisión.
+
+## Referencias OMS
+
+- `assets/who_referencia_pt.csv` — parámetros LMS de Peso/Talla (OMS 2006).
+- `assets/who_referencia_edad.csv` — parámetros LMS de Talla/Edad y Peso/Edad.
+- `tool/fuentes_who/` — los 10 `.xlsx` oficiales de origen, con su `README.md`,
+  URL de descarga y SHA-256 de cada archivo.
+- `tool/generar_referencias_who.py` — regenera los dos CSV desde esos `.xlsx`.
 
 ```bash
-sha256sum app-arm64-v8a-release.apk
-# 1f9843c8b7982a72a2723296acbb160d0d0c1045ac1821a5eacb863858eccf30
+cd entrega_avance1_nutrilaguajira/nutrilaguajira
+python3 tool/generar_referencias_who.py   # reescribe los dos CSV
 ```
 
-| APK | SHA256 |
-|---|---|
-| `arm64-v8a` | `1f9843c8b7982a72a2723296acbb160d0d0c1045ac1821a5eacb863858eccf30` |
-| `armeabi-v7a` | `88b4ad943162d170712283bb4a9604a585689da964125b4bd965437f384af26d` |
-| `x86_64` | `87898f489f624c6e44ce45335f34fa9b7e933c219e1af0bc9c831f1da9a6eb62` |
+Con los `.xlsx` actuales, `who_referencia_pt.csv` queda con 484 filas de datos
+y `who_referencia_edad.csv` con 240. El script no toca la base ni el código.
 
-> Las APK **no** se commitean: se descargan desde la sección *Releases*.
+Los CSV van empaquetados como assets (`assets:` en `pubspec.yaml`), así que la
+app los carga al crear la base, sin internet.
 
-## Inicio rápido
+## Cómo correr
+
+Requisitos: Flutter (probado con 3.47.9 stable) y un dispositivo o emulador
+Android 7.0 (API 24) o superior.
 
 ```bash
 cd entrega_avance1_nutrilaguajira/nutrilaguajira
 flutter pub get
-flutter test      # 110/110
-flutter analyze   # 0 issues
-flutter run       # con un dispositivo o emulador Android conectado
+flutter run
 ```
 
-Credenciales demo: usuario `promotor`, contraseña `demo123`.
+Credenciales demo: usuario `promotor`, contraseña `demo123` (cuenta local, no
+sincroniza). Para la parte de nube hace falta una cuenta de Firebase Auth; la
+configuración está en
+[`README_FIREBASE.md`](entrega_avance1_nutrilaguajira/nutrilaguajira/README_FIREBASE.md).
 
-## Documentación y evidencias
+Sin un dispositivo a mano, el APK de depuración también se instala por USB:
 
-- [`ESTADO.md`](ESTADO.md) — estado del proyecto, deudas técnicas y Sprint 4 técnico completo.
-- [`COMO_PROBAR.md`](COMO_PROBAR.md) — guía paso a paso para probar el APK.
-- [`entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT2.md`](entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT2.md) — evidencias del GPS.
-- [`entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT3.md`](entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT3.md) — resumen 6.1 y evidencias 6.2 del Sprint 3.
-- [`entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT4.md`](entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT4.md) — cierre técnico post-entrega (T/E, P/E, historial y TTF).
-- [`entrega_avance1_nutrilaguajira/ROADMAP_INTEROPERABILIDAD.md`](entrega_avance1_nutrilaguajira/ROADMAP_INTEROPERABILIDAD.md) — fases y gates de interoperabilidad (post-Sprint 4).
+```bash
+flutter build apk --debug
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
+```
+
+## Cómo se prueba
+
+```bash
+cd entrega_avance1_nutrilaguajira/nutrilaguajira
+flutter test                       # suite completa (257 casos al 2026-12-06)
+flutter test test/jornada_screen_test.dart test/remision_service_test.dart
+```
+
+La guía de prueba manual, caso por caso, está en
+[`COMO_PROBAR.md`](COMO_PROBAR.md). Las pruebas de integración con Firebase
+(Auth Emulator + Firestore Emulator y las reglas del proyecto) se ejecutan con
+`tool/ejecutar_integracion_firebase.sh`; la API de remisiones tiene sus propias
+pruebas en `api-remisiones/emulator.test.mjs`.
+
+## APKs publicados
+
+El release más reciente es **`v0.4.0-sprint4`** (release firmado, split por
+ABI). Corresponde al estado del Sprint 4 técnico: **no incluye** Firebase, ni
+remisiones, ni Mi jornada, ni los módulos de UI posteriores. Para probar lo
+descrito en este README hay que compilar desde el código (ver *Cómo correr*).
+
+| APK | Dispositivos |
+|---|---|
+| [`app-arm64-v8a-release.apk`](https://github.com/eabarriosTGC/NutriLaGuajira/releases/download/v0.4.0-sprint4/app-arm64-v8a-release.apk) | La mayoría de Android modernos (64 bits) |
+| [`app-armeabi-v7a-release.apk`](https://github.com/eabarriosTGC/NutriLaGuajira/releases/download/v0.4.0-sprint4/app-armeabi-v7a-release.apk) | Android de 32 bits (equipos antiguos) |
+| [`app-x86_64-release.apk`](https://github.com/eabarriosTGC/NutriLaGuajira/releases/download/v0.4.0-sprint4/app-x86_64-release.apk) | Emuladores x86_64 |
+
+Las APK no se commitean: van como assets del release. El keystore de firma se
+guarda fuera del repositorio.
+
+## Documentación
+
+- [`ESTADO.md`](ESTADO.md) — traspaso: estado por rama, decisiones, deudas y
+  punto de reanudación.
+- [`COMO_PROBAR.md`](COMO_PROBAR.md) — guía paso a paso de prueba manual.
+- [`api-remisiones/README.md`](api-remisiones/README.md) — contrato HTTP,
+  configuración y prueba con emuladores de la API de remisiones.
 - [`entrega_avance1_nutrilaguajira/nutrilaguajira/README_FIREBASE.md`](entrega_avance1_nutrilaguajira/nutrilaguajira/README_FIREBASE.md) — configurar y operar Firebase (Auth + Firestore).
 - [`entrega_avance1_nutrilaguajira/nutrilaguajira/DISENO_FIRESTORE.md`](entrega_avance1_nutrilaguajira/nutrilaguajira/DISENO_FIRESTORE.md) — colecciones, campos y flujo de sincronización.
-- [`entrega_avance1_nutrilaguajira/nutrilaguajira/CONTEXTO_OPENCODE.md`](entrega_avance1_nutrilaguajira/nutrilaguajira/CONTEXTO_OPENCODE.md) — resumen operativo y reglas del proyecto.
-- [`entrega_avance1_nutrilaguajira/fase_campo/`](entrega_avance1_nutrilaguajira/fase_campo/README.md) — materiales para 2027-1: protocolo de validación, guía del promotor, guía wayuunaiki (plantilla), capacitación, consentimiento e instrumentos.
-- [`entrega_avance1_nutrilaguajira/screenshots/`](entrega_avance1_nutrilaguajira/screenshots/) — capturas (`sprint2_gps/`, `sprint3_reportes/` y `sprint4_te_pe/`).
-- [`entrega_avance1_nutrilaguajira/`](entrega_avance1_nutrilaguajira/) — informe, guion de demo y proyecto Flutter completo.
+- [`entrega_avance1_nutrilaguajira/nutrilaguajira/README_UI.md`](entrega_avance1_nutrilaguajira/nutrilaguajira/README_UI.md) — módulos de interfaz offline, alto contraste y curvas.
+- [`entrega_avance1_nutrilaguajira/ROADMAP_INTEROPERABILIDAD.md`](entrega_avance1_nutrilaguajira/ROADMAP_INTEROPERABILIDAD.md) — fases y gates de interoperabilidad institucional.
+- [`entrega_avance1_nutrilaguajira/CONTRASTE_RESOLUCION_2465.md`](entrega_avance1_nutrilaguajira/CONTRASTE_RESOLUCION_2465.md) — contraste técnico con la Resolución 2465 de 2016.
+- [`entrega_avance1_nutrilaguajira/fase_campo/`](entrega_avance1_nutrilaguajira/fase_campo/README.md) — materiales para la validación de campo de 2027-1: protocolo, guía del promotor, guía wayuunaiki (plantilla), capacitación, consentimiento e instrumentos.
+- **Documentos históricos de la primera entrega** (`entrega_avance1_nutrilaguajira/informe_avance1.md`, `demo_script.md`, `EVIDENCIAS_SPRINT{2,3,4}.md`, `screenshots/`): se conservan como registro de esa entrega y no describen el estado actual del producto.
 
 ## Estructura del repositorio
 
 ```
-README.md
-ESTADO.md                       traspaso: estado, deudas y plan
-COMO_PROBAR.md                  guía de prueba del APK
+README.md                       este documento
+ESTADO.md                       traspaso: estado por rama, decisiones y deudas
+COMO_PROBAR.md                  guía de prueba manual
+ESTRATEGIA_ARTICULACION.md      estrategia con actores institucionales
+api-remisiones/                 API REST de remisiones (Node, pruebas con emuladores)
+odd/                            tareas y documentos de trabajo del desarrollo
 entrega_avance1_nutrilaguajira/
-  EVIDENCIAS_SPRINT2.md         evidencias GPS
-  EVIDENCIAS_SPRINT3.md         evidencias reportes/alertas/zonas
-  EVIDENCIAS_SPRINT4.md         cierre técnico: T/E, P/E, historial y TTF
-  ROADMAP_INTEROPERABILIDAD.md  fases y gates post-Sprint 4
-  fase_campo/                   materiales 2027-1 (protocolo, guías, capacitación, consentimiento, instrumentos)
-  informe_avance1.md            informe del avance
-  demo_script.md                guion de exposición
-  screenshots/                  capturas reales (sprint2_gps, sprint3_reportes, sprint4_te_pe)
-  nutrilaguajira/               proyecto Flutter (lib/, test/, assets/)
+  fase_campo/                   materiales de validación de campo (2027-1)
+  informe_avance1.md            informe histórico de la primera entrega
+  demo_script.md                guion histórico de exposición
+  EVIDENCIAS_SPRINT{2,3,4}.md   evidencias históricas por sprint
+  screenshots/                  capturas históricas (sprint2_gps, sprint3_reportes, sprint4_te_pe)
+  nutrilaguajira/               proyecto Flutter (lib/, test/, assets/, tool/)
 ```
 
-## Limitaciones conocidas (honestas)
+## Limitaciones conocidas
 
-- **Talla/Edad y Peso/Edad** se calculan con las **tablas OMS 2006 (LMS)**.
-  Peso/Talla, Talla/Edad y Peso/Edad están integrados (esquema v7); el semáforo
-  sigue usando solo P/T, MUAC y edema, como define la regla clínica.
-- **Sincronización:** existe con **Cloud Firestore** (canal propio), pero es
-  **solo de subida**: no descarga ni restaura SQLite en un teléfono nuevo, y la
-  **interoperabilidad FHIR/API** con la Secretaría sigue bloqueada por los
-  Gates 1–3 del roadmap.
-- La **cuenta demo** (`promotor` / `demo123`) no sincroniza: es local.
-- El **APK publicado `v0.4.0-sprint4` todavía no incluye Firebase**; el release
-  con sincronización se publicará junto con la próxima versión.
-- **SMS sin destinatario** por diseño: el brigadista elige el destinatario en su
-  app de mensajes. No se usa `SEND_SMS` ni `SharedPreferences`.
-- Las tablas de referencia son las **OMS 2006 (LMS)**. El contraste técnico con
-  la **Resolución 2465 de 2016** está documentado en
-  [`CONTRASTE_RESOLUCION_2465.md`](entrega_avance1_nutrilaguajira/CONTRASTE_RESOLUCION_2465.md):
-  cubre el déficit por P/T y MUAC, pero **no** el exceso de peso ni la
-  clasificación T/E.
-- La **validación en campo y la capacitación** se ejecutan en **2027-1** según el
-  plan de trabajo.
-- El APK es **debug** (clave de debug). Para distribución real falta keystore +
-  `--release` + `--split-per-abi`.
-- No hay cifrado local: los datos de menores están en SQLite en claro (aceptable
-  para un prototipo académico, no para producción).
+- **Las ramas de trabajo no están integradas.** `main` es la base y no contiene
+  remisiones, Mi jornada ni los módulos de UI posteriores; esas tres ramas
+  siguen solo en `origin` y el APK publicado es anterior a todo eso.
+- **La sincronización con Firestore es de subida** más una recuperación manual
+  del historial propio. Las alertas rojas se escriben en `alertas_criticas`
+  pero no se leen desde otras cuentas; no hay descarga automática ni asignación
+  entre brigadas. La interoperabilidad FHIR/API institucional sigue bloqueada
+  por los Gates 1–3 del roadmap.
+- **La API de remisiones se probó con emuladores**; no está desplegada ni
+  publicada con HTTPS.
+- **Remisiones: solo acuse.** Una remisión pasa de `PENDIENTE` a `RECIBIDA`; no
+  hay rechazo, cierre clínico, notificaciones push ni seguimiento posterior. La
+  bandeja y la ficha se actualizan manualmente.
+- **Alertas SMS sin destinatario** por diseño: el brigadista lo elige en su app
+  de mensajes. No se usa `SEND_SMS`.
+- **Contraste normativo parcial**: las tablas son las OMS 2006 y el semáforo usa
+  P/T, MUAC y edema. El exceso de peso no se clasifica, la desnutrición aguda
+  moderada y severa no se distinguen y Talla/Edad es informativo. Ver
+  `CONTRASTE_RESOLUCION_2465.md`.
+- **El mapa real requiere red**: las teselas son de OpenStreetMap y sin conexión
+  se dibuja un lienzo de respaldo (posición relativa, no cartográfica).
+- **Sin cifrado local**: los datos de menores están en SQLite en claro.
+  Aceptable para un prototipo académico, no para producción.
+- **Solo Android**; no hay versión iOS ni internacionalización (textos en
+  español dentro del código, sin wayuunaiki).
+- **La cuenta demo no sincroniza**: es local por diseño.
+- **La validación en campo y la capacitación** con promotores están pautadas
+  para **2027-1** según el plan de trabajo; nada de este repositorio sustituye
+  esa validación.
 
 ## Aviso
 
@@ -150,8 +207,3 @@ estándares OMS 2006 en formato LMS. La aplicación normativa de la Resolución
 2465 de 2016 / Resolución 115 de 2026 debe validarse antes de uso clínico.
 
 Licencia: MIT.
-
-## Integración de remisiones por REST
-
-La API del piloto permite a un receptor institucional consultar sus remisiones
-pendientes y confirmar la recepción. [Contrato HTTP, configuración y prueba con emuladores](api-remisiones/README.md).

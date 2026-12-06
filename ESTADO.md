@@ -1,7 +1,18 @@
 # Estado del proyecto — NutriLaGuajira
 
 Documento de traspaso para retomar el trabajo sin reconstruir contexto.
-Última actualización: **2026-11-25** (Firebase operativo: reglas desplegadas y `.firebaserc`; sesión pausada).
+Última actualización: **2026-12-06** (Mi jornada offline, remisiones con acuse y ajustes de la sesión; sesión pausada).
+
+> **Hito 2026-12-06 — jornada offline, remisiones y recuperación.** Sobre la
+> base de Firebase quedaron implementados, cada uno en su rama de trabajo y
+> **sin integrar en `main`**: la recuperación explícita del historial propio
+> desde Firestore a SQLite (esquema v9), la remisión de una evaluación entre
+> cuentas con acuse «Recibida» y su cola offline (esquema v10), la API REST de
+> remisiones en `api-remisiones/`, los 8 módulos de UI offline
+> (`feat/ui-offline-8-modulos`, esquema v12) y **Mi jornada** (preparación del
+> teléfono, resumen del día y cierre). En esta rama `flutter test` da **257
+> pruebas en verde** y la versión del paquete es **`1.1.0+2`**, todavía sin
+> release publicado. Detalle en las secciones 6.5 a 6.10.
 
 > **Nota honesta.** El Sprint 3 entrega el módulo de **reportes (CSV/PDF),
 > alertas SMS y zonas en riesgo**. La **validación en campo** con promotores se
@@ -25,17 +36,22 @@ Documento de traspaso para retomar el trabajo sin reconstruir contexto.
 | Dato | Valor |
 |---|---|
 | Repo | https://github.com/eabarriosTGC/NutriLaGuajira (público, MIT) |
-| Rama | `main` |
-| HEAD | el último commit de `main` (ver `git log -1`); esta tabla no se actualiza en cada commit |
-| Tag / release | `v0.4.0-sprint4` (APK de distribución, release firmado) · `v0.3.0-sprint3` (debug) · `v0.1.0-avance1` (histórico) |
-| Estado | **Sprint 1–4 técnicos completos** + **Firebase Auth + Firestore** (esquema v7, reglas desplegadas) + **tablas OMS oficiales** + **APK `v0.4.0-sprint4`** (sin Firebase): `flutter analyze` limpio, **139/139 tests**, formato limpio |
-| Evidencias | `entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT{2,3,4}.md` + `screenshots/` |
+| Rama base | `main` (Firebase operativo, esquema local **v5**) |
+| Ramas de trabajo | `feat/ui-offline-8-modulos` (esquema **v12**), `feat/api-rest-remisiones` y `feat/jornada-offline` (esquema **v10**): publicadas en `origin`, **no integradas en `main`** |
+| HEAD | el último commit de la rama actual (ver `git log -1`); esta tabla no se actualiza en cada commit |
+| Versión del paquete | `1.1.0+2` en `pubspec.yaml` (rama `feat/jornada-offline`), **sin tag ni release** |
+| Tag / release | `v0.4.0-sprint4` (APK de distribución, release firmado; **sin Firebase, remisiones ni Mi jornada**) · `v0.3.0-sprint3` (debug) · `v0.1.0-avance1` (histórico) |
+| Estado | **Sprint 1–4 técnicos completos** + **Firebase Auth + Firestore** (reglas desplegadas) + **tablas OMS oficiales** + **recuperación de historial** + **remisiones con acuse** + **API REST de remisiones** + **8 módulos de UI offline** + **Mi jornada**: `flutter test` **257/257** en `feat/jornada-offline` |
+| Evidencias | `entrega_avance1_nutrilaguajira/EVIDENCIAS_SPRINT{2,3,4}.md` + `screenshots/` (histórico) · pruebas automatizadas por módulo en `test/` |
 
 Alcance funcional: login local, registro de infantes/tutores, evaluación
 antropométrica con **Z Peso/Talla**, **Z Talla/Edad** y **Z Peso/Edad**
 (informativos, tablas OMS LMS), semáforo, **captura opcional de GPS**, historial,
-**reportes CSV/PDF**, **alertas SMS** y **zonas en riesgo**. Pendiente:
-sincronización por API,
+**ficha del niño** (progreso, línea de tiempo, evolución y nueva medición),
+**mapa de riesgo**, **reportes CSV/PDF**, **alertas SMS**, **zonas en riesgo**,
+**remisiones con acuse**, **Mi jornada**, recuperación explícita del historial
+propio y sincronización opcional con Firestore. Pendiente:
+integración de las ramas en `main`, interoperabilidad por API,
 validación en campo y capacitación (2027-1).
 
 ---
@@ -47,7 +63,7 @@ git clone https://github.com/eabarriosTGC/NutriLaGuajira.git
 cd NutriLaGuajira/entrega_avance1_nutrilaguajira/nutrilaguajira
 
 flutter pub get
-flutter test        # debe dar 139/139 antes de tocar nada
+flutter test        # debe dar 257/257 en feat/jornada-offline antes de tocar nada
 flutter analyze     # debe estar limpio
 dart format --output=none --set-exit-if-changed lib test tool
 
@@ -359,6 +375,43 @@ seguimiento clínico ni cierre del caso. La integración usó Auth/Firestore
 Emulator y dos bases SQLite en un solo emulador Android; no se usaron dos
 dispositivos físicos. Las reglas se probaron en emulador y **no se desplegaron**.
 
+### 6.9 Mi jornada: preparación y cierre del día (rama `feat/jornada-offline`)
+
+Pantalla `lib/screens/jornada_screen.dart`, accesible como **Mi jornada** en el
+menú del panel del promotor. Es una lectura de SQLite para el día en curso, en
+dos bloques:
+
+| Bloque | Contenido |
+|---|---|
+| Preparar el teléfono | Cuenta activa, `Fichas disponibles en este teléfono`, `Evaluaciones pendientes de subir` (o `Evaluaciones solo locales (demo)` con la cuenta demo), botón `Consultar fichas locales` y, solo con cuenta Firebase, `Recuperar mi historial con conexión`. |
+| Resumen de hoy | Fecha del día, `Niños distintos visitados`, `Evaluaciones registradas` y los **tres grupos de remisiones**: `Pendientes de envío`, `Enviadas, sin acuse todavía` y `Con recepción confirmada`. Cierra con `Exportar evaluaciones de hoy`. |
+
+| Aspecto | Decisión |
+|---|---|
+| Fuente | Solo SQLite: no hay consulta a Firestore para armar la jornada. |
+| Filtro del día | Por rango (`00:00` a `23:59:59.999`), no por prefijo de fecha: un `LIKE 'YYYY-MM-DD%'` dejaba fuera filas según el tipo de columna. |
+| Remisiones | Se cuentan las **creadas hoy**, separando las que aún no se enviaron, las enviadas sin acuse y las confirmadas. Una remisión creada ayer y confirmada hoy **no** aparece. |
+| Estado mostrado | Es el último conocido en este teléfono; la bandeja no se refresca sola, hay que abrir `Bandeja de remisiones` y usar `Actualizar bandeja y reintentar`. |
+| Fichas locales | `Consultar fichas locales` abre `SeleccionNinoScreen(consultarFichas: true)`, con buscador por nombre o documento (ver 6.10). |
+| Exportar | `Exportar evaluaciones de hoy` abre `ReportesScreen` con el día ya cargado como rango; el CSV/PDF sigue siendo local. |
+| Cuenta demo | Ve el resumen local, pero no los accesos remotos (recuperación) ni puede confirmar remisiones. |
+
+**Prueba:** `test/jornada_screen_test.dart`.
+
+### 6.10 Ajustes de la sesión del 2026-12-06
+
+| Ajuste | Dónde |
+|---|---|
+| **Nueva medición desde la ficha**: el botón preselecciona al infante y, al volver del formulario, la ficha se recarga. El `setState` dejó de recibir un callback que devolvía `Future` (defecto de la lista §9). | `lib/screens/nino_detalle_screen.dart`, `test/nino_detalle_screen_test.dart` |
+| **Buscador de fichas locales**: campo `Buscar por nombre o documento` y estado `Sin coincidencias en este teléfono`, solo en el modo `consultarFichas`. | `lib/screens/seleccion_nino_screen.dart` |
+| **Filtro del día por rango** y remisiones sin acuse incluidas en el resumen de la jornada. | `lib/screens/jornada_screen.dart`, `lib/data/repositorio.dart` |
+| **Textos de presentación**: la pantalla de acceso y `Acerca de` ya no se presentan como «Avance 1». | `lib/screens/login_screen.dart`, `lib/screens/acerca_de_screen.dart` |
+| **Versión del paquete** `1.1.0+2` (sin release publicado). | `pubspec.yaml` |
+
+**Verificación de la sesión:** `flutter test` → **257/257** en verde
+(2026-12-06, rama `feat/jornada-offline`). No se repitió la prueba de
+integración con emuladores de Firebase ni la de dos dispositivos físicos.
+
 
 > ⚠️ **Privacidad:** con cuenta institucional se envían datos de menores
 > (nombres, documento, medidas, coordenadas) a **Google Cloud, `us-east1`**. Los
@@ -394,13 +447,26 @@ dispositivos físicos. Las reglas se probaron en emulador y **no se desplegaron*
   antes del piloto se requiere consentimiento extendido y acuerdo de tratamiento
   con Google.
 - **APK publicado sin Firebase**: `v0.4.0-sprint4` no incluye la sincronización.
+- **APK desactualizado respecto del código**: el release `v0.4.0-sprint4`
+  tampoco incluye remisiones, Mi jornada ni los módulos de UI posteriores. Para
+  probar cualquiera de esos flujos hay que compilar desde el código.
+- **Ramas de trabajo sin integrar**: `feat/ui-offline-8-modulos`,
+  `feat/api-rest-remisiones` y `feat/jornada-offline` están en `origin` y
+  ninguna está en `main`. Cada una trae su propio `versionEsquema` (v12, v10 y
+  v10), así que la app migra la base al abrir según la rama que se compile.
+- **Remisiones: solo acuse.** El único cierre posible es «Recibida». No hay
+  rechazo, cierre clínico ni notificación; la bandeja se refresca a mano.
+- **API REST de remisiones**: se probó con Auth/Firestore Emulator; no está
+  desplegada ni publicada con HTTPS, y su directorio de receptores es un mapa
+  configurado a mano (`IPS_RECEPTORES_JSON`).
 
 ---
 
 ## 8. Cómo se verificó (repetir antes de cada entrega)
 
 1. `flutter analyze` → sin observaciones.
-2. `flutter test` → **139/139**.
+2. `flutter test` → **257/257** en `feat/jornada-offline` (en `main` el número
+   es otro: la suite no es la misma entre ramas).
 3. `dart format --set-exit-if-changed lib test tool` → sin cambios.
 4. Emulador: login → registrar infante → evaluación → semáforo → cerrar app →
    reabrir → historial intacto; generar CSV/PDF; encolar y enviar una alerta;
@@ -483,6 +549,31 @@ Resumen de `nutrilaguajira/CONTEXTO_OPENCODE.md` §8:
 - Cambios de esquema → subir `versionEsquema` + migración + tests.
 - Base `(default)` con paréntesis; no crear otra.
 - No commitear `local.properties`, `key.properties`, `*.jks`, `build/`.
+
+---
+
+### 11.5 Punto de reanudación (2026-12-06)
+
+Estado: en `feat/jornada-offline` están Mi jornada y los ajustes de la sesión,
+con la recuperación de historial y las remisiones con acuse ya presentes en la
+rama; `flutter test` da **257/257**. La API REST vive en
+`feat/api-rest-remisiones` y los 8 módulos de UI en `feat/ui-offline-8-modulos`.
+**Nada de esto está en `main`** y el release publicado es anterior.
+
+Pendiente, en orden sugerido:
+
+1. Revisar e integrar las tres ramas en `main`. Al integrarlas, el esquema debe
+   quedar en el **mayor** (`versionEsquema = 12`) con las migraciones de todas
+   las ramas encadenadas; no basta con tomar una.
+2. Publicar el release con la versión actual (`1.1.0+2` o la que corresponda)
+   usando `--release --split-per-abi`, y verificar la firma.
+3. **Prueba real en dos dispositivos** con cuentas Firebase distintas: remitir,
+   acusar sin red y ver el acuse al recuperar conexión. Hasta hoy esto se
+   verificó con emuladores y dos bases SQLite en un solo emulador Android.
+4. Desplegar y validar las reglas de Firestore, incluidas las de remisiones
+   (`receptores`, `remisiones`), que solo se probaron en emulador.
+5. Mantener la validación de campo y la capacitación en **2027-1**; nada de lo
+   anterior las adelanta.
 
 ---
 

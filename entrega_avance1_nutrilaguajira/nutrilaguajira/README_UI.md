@@ -1,9 +1,11 @@
 # README de la UI offline — 8 módulos
 
-Alcance: iteración **UI/UX offline** de NutriLaGuajira (Avance 1). Documenta los
-8 módulos visuales implementados, cómo probarlos, el estado real de las curvas
-OMS, el modo de alto contraste y una descripción detallada de las 4 pantallas
-principales.
+Alcance: iteración **UI/UX offline** de NutriLaGuajira, en la rama
+`feat/ui-offline-8-modulos` (no integrada en `main` al 2026-12-06). Documenta
+los 8 módulos visuales implementados, cómo probarlos, el estado real de las
+curvas OMS, el modo de alto contraste y una descripción detallada de las 4
+pantallas principales. El resto del producto (tamizaje, remisiones, Mi jornada,
+reportes y sincronización) está en `../../README.md` y en `../../ESTADO.md`.
 
 Regla de la app que gobierna todo lo de abajo: **la fuente de verdad de la UI es
 SQLite**. Ningún gráfico, mapa o agregado consulta Firestore; la nube solo
@@ -43,7 +45,8 @@ Leídas de `pubspec.yaml` (restricción) y de `pubspec.lock` (versión resuelta)
 **Las tres resolvieron sin conflicto**: no hubo que comentar ninguna en
 `pubspec.yaml` (la salida alternativa que preveía SC.5 no fue necesaria).
 Verificado con `flutter pub get`, `flutter analyze` (0 issues) y `flutter test`
-(221 pruebas en verde).
+(221 pruebas en verde en `feat/ui-offline-8-modulos` al escribir este
+documento).
 
 ---
 
@@ -58,9 +61,10 @@ flutter analyze            # resultado esperado: No issues found!
 flutter test               # resultado esperado: 221 pruebas, All tests passed!
 ```
 
-El conteo **221** es el observado al escribir este documento en este árbol
-(`flutter test` → `+221: All tests passed!`). Si agregas pruebas, sube; no es un
-número fijo del proyecto.
+El conteo **221** es el observado al escribir este documento en la rama
+`feat/ui-offline-8-modulos` (`flutter test` → `+221: All tests passed!`). Si
+agregas pruebas, sube; no es un número fijo del proyecto: al 2026-12-06 la rama
+`feat/jornada-offline` da 257.
 
 Para levantar la app en un dispositivo o emulador: `flutter run`. La app arranca
 en `LoginScreen` (`Usuario o correo`, `Contraseña`, botón `Ingresar`) y al
@@ -211,7 +215,9 @@ los percentiles P3/P50/P97 oficiales.
      `idx_curva_lookup` y la siembra;
    - la migración `if (oldVersion < 7)` borra y vuelve a sembrar las curvas para
      que la base existente quede con los percentiles oficiales.
-   Esquema actual: `DbNutriLaGuajira.versionEsquema = 7`.
+   Esquema en esta rama: `DbNutriLaGuajira.versionEsquema = 12` (la rama
+   `feat/jornada-offline` va en 10 y `main` en 5; cada una trae sus propias
+   migraciones encima de este bloque de curvas).
 4. **Percentiles:** `curvasReferenciaOms` se deriva de los LMS con
    `X = M * (1 + L*S*z)^(1/L)` y `z = ±1.88079` para P3 y P97; P50 es la `M`.
    Contiene `talla_edad` y `peso_edad` para ambos sexos (`M`/`F`) en los meses de

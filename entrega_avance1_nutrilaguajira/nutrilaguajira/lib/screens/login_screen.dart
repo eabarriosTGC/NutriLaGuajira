@@ -7,7 +7,7 @@ import 'home_screen.dart';
 ///
 /// Las credenciales demo viven en la tabla `usuarios` de SQLite
 /// (promotor / demo123). No hay servidor, ni tokens, ni seguridad real:
-/// es solo una puerta de entrada para el Avance 1.
+/// es solo una puerta de entrada local mientras no haya Firebase.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -108,7 +108,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Avance 1 · Tamizaje rápido y semáforo nutricional offline',
+                      'Tamizaje nutricional, remisiones y trabajo de campo sin conexión',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: esquema.onSurfaceVariant),
                     ),

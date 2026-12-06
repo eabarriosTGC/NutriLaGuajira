@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 class AcercaDeScreen extends StatelessWidget {
   const AcercaDeScreen({super.key});
 
-  static const String version = '1.0.0 (Avance 1)';
+  static const String version = '1.1.0';
 
   @override
   Widget build(BuildContext context) {
