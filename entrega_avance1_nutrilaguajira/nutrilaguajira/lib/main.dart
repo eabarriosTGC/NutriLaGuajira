@@ -15,7 +15,9 @@ void main() {
 }
 
 class NutriLaGuajiraApp extends StatelessWidget {
-  const NutriLaGuajiraApp({super.key});
+  const NutriLaGuajiraApp({super.key, this.home = const PantallaArranque()});
+
+  final Widget home;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +32,8 @@ class NutriLaGuajiraApp extends StatelessWidget {
         theme: altoContraste
             ? construirTemaAltoContraste()
             : construirTema(Brightness.light),
+        // Aplicar la preferencia de accesibilidad sin interpolar los dos temas.
+        themeAnimationStyle: AnimationStyle.noAnimation,
         darkTheme: construirTema(Brightness.dark),
         // La app se usa en campo y a plena luz: tema claro por defecto.
         themeMode: ThemeMode.light,
@@ -42,7 +46,7 @@ class NutriLaGuajiraApp extends StatelessWidget {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        home: const PantallaArranque(),
+        home: home,
       ),
     );
   }
