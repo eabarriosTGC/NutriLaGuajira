@@ -297,6 +297,17 @@ void main() {
       ];
       expect(colores, <Color>[Semaforo.verde, Semaforo.rojo]);
 
+      final globo = datos.lineTouchData.touchTooltipData.getTooltipItems([
+        LineBarSpot(serieNino, 3, serieNino.spots.first),
+      ]).single!;
+      expect(globo.text, contains('9.5 kg'));
+      expect(globo.text, contains('VERDE'));
+      final lista = find.text('Ver mediciones por fecha');
+      await tester.ensureVisible(lista);
+      await tester.tap(lista);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('10.4 kg'), findsOneWidget);
+
       // Leyenda y procedencia de las curvas.
       expect(find.text('P3'), findsOneWidget);
       expect(find.text('P50'), findsOneWidget);
@@ -345,6 +356,7 @@ void main() {
     // Solo los puntos del niño: eje X = talla (cm), eje Y = peso (kg).
     final datos = _datos(tester);
     expect(datos.lineBarsData.length, 1);
+    expect(datos.lineBarsData.single.barWidth, 0);
     expect(datos.lineBarsData.single.spots, <FlSpot>[
       const FlSpot(80, 9.5),
       const FlSpot(85, 10.4),

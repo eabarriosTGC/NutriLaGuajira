@@ -137,7 +137,11 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
                       ? null
                       : evaluaciones.first,
                 ),
+                const SizedBox(height: 8),
                 FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                  ),
                   onPressed: () => _nuevaMedicion(datos.nino),
                   icon: const Icon(Icons.add),
                   label: const Text('Nueva medición'),
@@ -157,16 +161,11 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
                     mensaje:
                         'Cuando registre un tamizaje aparecerán aquí el '
                         'progreso, la evolución y la línea de tiempo.',
-                    accion: FilledButton.icon(
-                      onPressed: () => _abrirEvolucion(datos.nino),
-                      icon: const Icon(Icons.show_chart),
-                      label: const Text('Ver evolución'),
-                    ),
                   )
                 else ...[
                   TarjetaProgresoNutricional(evaluaciones: evaluaciones),
                   const SizedBox(height: 16),
-                  FilledButton.icon(
+                  OutlinedButton.icon(
                     onPressed: () => _abrirEvolucion(datos.nino),
                     icon: const Icon(Icons.show_chart),
                     label: const Text('Ver evolución'),

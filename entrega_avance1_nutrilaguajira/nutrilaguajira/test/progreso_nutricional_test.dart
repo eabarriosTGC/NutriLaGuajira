@@ -229,7 +229,17 @@ void main() {
         _evaluacion(id: 1, fecha: DateTime(2026, 1, 10), z: -2.4),
       ]);
 
-      expect(find.byKey(const Key('progreso-barra')), findsOneWidget);
+      final segmentos = find.descendant(
+        of: find.byKey(const Key('progreso-barra')),
+        matching: find.byType(ColoredBox),
+      );
+      expect(segmentos, findsNWidgets(3));
+      for (final segmento in segmentos.evaluate()) {
+        expect(
+          tester.getSize(find.byElementPredicate((e) => e == segmento)).height,
+          18,
+        );
+      }
       expect(find.byKey(const Key('progreso-marcador')), findsOneWidget);
 
       // Sin flecha y sin ninguna de las tres etiquetas de tendencia.

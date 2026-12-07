@@ -258,6 +258,7 @@ class _BarraProgreso extends StatelessWidget {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(999),
                     child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         // Los flex reproducen el eje: rojo de -4 a -2 (2/5),
                         // amarillo de -2 a -1 (1/5) y verde de -1 a +1 (2/5).
