@@ -1,0 +1,32 @@
+[
+  {
+    "fecha": "2026-06-20T09:15:00.000",
+    "edad_meses": 24,
+    "z_peso_talla": -2.3319644783784854,
+    "z_talla_edad": -1.0199460390119668,
+    "z_peso_edad": -2.158028742514216,
+    "clasificacion": "ROJO",
+    "color": "rojo",
+    "observacion": "P/T: 9.50 kg con L -0.3521, M 11.43 kg y S 0.0819 para 84.0 cm (talla; valor exacto de tabla). | Z Peso/Talla = -2.33 -> ROJO. | T/E: 84.0 cm con M 87.12 y S 0.04 (L 1.00) -> Z = -1.02 (informativo, no clasifica). | P/E: 9.50 kg con M 12.15 y S 0.11 (L -0.01) -> Z = -2.16 (informativo, no clasifica). | MUAC 11.4 cm -> ROJO (aplica desde los 6 meses)."
+  },
+  {
+    "fecha": "2026-09-10T10:30:00.000",
+    "edad_meses": 26,
+    "z_peso_talla": -1.594392825637784,
+    "z_talla_edad": -0.8837364790208058,
+    "z_peso_edad": -1.5458725241740916,
+    "clasificacion": "AMARILLO",
+    "color": "amarillo",
+    "observacion": "P/T: 10.50 kg con L -0.3521, M 11.92 kg y S 0.0812 para 86.0 cm (talla; valor exacto de tabla). | Z Peso/Talla = -1.59 -> AMARILLO. | T/E: 86.0 cm con M 88.81 y S 0.04 (L 1.00) -> Z = -0.88 (informativo, no clasifica). | P/E: 10.50 kg con M 12.55 y S 0.12 (L -0.02) -> Z = -1.55 (informativo, no clasifica). | MUAC 12.0 cm -> AMARILLO (aplica desde los 6 meses)."
+  },
+  {
+    "fecha": "2026-11-25T11:45:00.000",
+    "edad_meses": 29,
+    "z_peso_talla": -0.16870100673594324,
+    "z_talla_edad": -1.2485761163701496,
+    "z_peso_edad": -0.7604492119472961,
+    "clasificacion": "VERDE",
+    "color": "verde",
+    "observacion": "P/T: 12.00 kg con L -0.3521, M 12.16 kg y S 0.0809 para 87.0 cm (talla; valor exacto de tabla). | Z Peso/Talla = -0.17 -> VERDE. | T/E: 87.0 cm con M 91.18 y S 0.04 (L 1.00) -> Z = -1.25 (informativo, no clasifica). | P/E: 12.00 kg con M 13.12 y S 0.12 (L -0.04) -> Z = -0.76 (informativo, no clasifica). | MUAC 13.5 cm -> VERDE (aplica desde los 6 meses)."
+  }
+]
