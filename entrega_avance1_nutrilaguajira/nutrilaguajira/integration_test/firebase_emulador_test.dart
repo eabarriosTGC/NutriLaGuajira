@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
@@ -11,7 +10,7 @@ import 'package:nutrilaguajira/data/models/evaluacion.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
 import 'package:nutrilaguajira/data/models/remision.dart';
 import 'package:nutrilaguajira/data/repositorio.dart';
-import 'package:nutrilaguajira/firebase_options.dart';
+import 'package:nutrilaguajira/services/firebase_entorno.dart';
 import 'package:nutrilaguajira/services/conectividad_service.dart';
 import 'package:nutrilaguajira/services/firebase_auth_service.dart';
 import 'package:nutrilaguajira/services/firestore_almacen.dart';
@@ -20,15 +19,6 @@ import 'package:nutrilaguajira/services/recuperacion_historial_service.dart';
 import 'package:nutrilaguajira/services/remision_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
-
-/// Host de los emuladores. Con `adb reverse` el emulador Android lo ve en
-/// `127.0.0.1`; también se puede pasar `--dart-define=EMULATOR_HOST=10.0.2.2`.
-const String _hostEmulador = String.fromEnvironment(
-  'EMULATOR_HOST',
-  defaultValue: '127.0.0.1',
-);
-const int _puertoAuth = 9099;
-const int _puertoFirestore = 8081;
 
 class _RedFalsa implements Conectividad {
   @override
@@ -109,26 +99,8 @@ void main() {
 
   Future<void> prepararFirebase() async {
     if (firebaseListo) return;
-    final base = DefaultFirebaseOptions.android;
-    await Firebase.initializeApp(
-      options: FirebaseOptions(
-        apiKey: base.apiKey,
-        appId: base.appId,
-        messagingSenderId: base.messagingSenderId,
-        projectId: 'demo-nutrilaguajira',
-        storageBucket: base.storageBucket,
-      ),
-    );
-    FirebaseAuth.instance.useAuthEmulator(
-      _hostEmulador,
-      _puertoAuth,
-      automaticHostMapping: false,
-    );
-    FirebaseFirestore.instance.useFirestoreEmulator(
-      _hostEmulador,
-      _puertoFirestore,
-      automaticHostMapping: false,
-    );
+    await FirebaseEntorno.conectarEmuladores();
+    expect(FirebaseEntorno.firestore.app.options.projectId, 'demo-nutrilaguajira');
     auth = FirebaseAuthService.instance;
     await auth.inicializar();
     firebaseListo = true;
@@ -136,14 +108,14 @@ void main() {
 
   Future<void> crearCuenta(String email) async {
     try {
-      await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      await FirebaseEntorno.auth.createUserWithEmailAndPassword(
         email: email,
         password: 'demo123',
       );
     } on FirebaseAuthException catch (error) {
       if (error.code != 'email-already-in-use') rethrow;
     }
-    await FirebaseAuth.instance.signOut();
+    await FirebaseEntorno.auth.signOut();
   }
 
   Future<String> entrar(String email) async {
@@ -288,7 +260,7 @@ void main() {
       expect(await repo.ultimaSubidaConfirmada(luisUid), isNull);
 
       // Luis no puede leer la ficha de Ana ya escrita en el emulador.
-      final firestoreLuis = FirebaseFirestore.instance;
+      final firestoreLuis = FirebaseEntorno.firestore;
       await expectLater(
         firestoreLuis.doc('promotores/$anaUid/ninos/${ninoAna.uuid}').get(),
         throwsA(
@@ -323,7 +295,7 @@ void main() {
         DateTime(2026, 11, 30, 11),
       );
 
-      final firestoreAna = FirebaseFirestore.instance;
+      final firestoreAna = FirebaseEntorno.firestore;
       final ninosAna = await firestoreAna
           .collection('promotores/$anaUid/ninos')
           .get();
@@ -341,7 +313,7 @@ void main() {
       // Luis vuelve a entrar: no puede leer la alerta de Ana, pero Ana sí.
       await auth.cerrarSesion();
       luisUid = await entrar(luisEmail);
-      final firestoreLuis2 = FirebaseFirestore.instance;
+      final firestoreLuis2 = FirebaseEntorno.firestore;
       await expectLater(
         firestoreLuis2
             .doc('alertas_criticas/${anaUid}_${evalRojoAna.uuid}')
@@ -357,7 +329,7 @@ void main() {
 
       await auth.cerrarSesion();
       await entrar(anaEmail);
-      final alertaAna2 = await FirebaseFirestore.instance
+      final alertaAna2 = await FirebaseEntorno.firestore
           .doc('alertas_criticas/${anaUid}_${evalRojoAna.uuid}')
           .get();
       expect(alertaAna2.exists, isTrue);
@@ -429,7 +401,7 @@ void main() {
         DateTime(2026, 11, 30, 10),
       );
 
-      final firestore = FirebaseFirestore.instance;
+      final firestore = FirebaseEntorno.firestore;
       final rutaEval = 'promotores/$uid/evaluaciones/${evaluacion.uuid}';
       final rutaAlerta = 'alertas_criticas/${uid}_${evaluacion.uuid}';
       expect((await firestore.doc(rutaEval).get()).exists, isTrue);
@@ -786,7 +758,7 @@ void main() {
     expect(await repo.remisionesRecibidas(luisUid), hasLength(1));
 
     // Luis no puede leer la carpeta de Ana.
-    final firestoreLuis = FirebaseFirestore.instance;
+    final firestoreLuis = FirebaseEntorno.firestore;
     await expectLater(
       firestoreLuis
           .doc('promotores/$anaUid/evaluaciones/${evaluacion.uuid}')
@@ -803,7 +775,7 @@ void main() {
     // Tercera cuenta: no lee la remisión ni puede confirmarla.
     await auth.cerrarSesion();
     final terceroUid = await entrar(terceroEmail);
-    final firestoreTercero = FirebaseFirestore.instance;
+    final firestoreTercero = FirebaseEntorno.firestore;
     await expectLater(
       firestoreTercero.doc('remisiones/$remisionUuid').get(),
       throwsA(

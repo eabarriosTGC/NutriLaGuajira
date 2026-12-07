@@ -5,6 +5,7 @@ import '../data/models/nino.dart';
 import '../data/models/remision.dart';
 import '../data/repositorio.dart';
 import 'firebase_auth_service.dart';
+import 'firebase_entorno.dart';
 import 'uuid_local.dart';
 
 /// Contrato de persistencia remota para remisiones. Se abstrae para probar la
@@ -38,7 +39,7 @@ class FirestoreAlmacenRemisiones implements AlmacenRemisiones {
   final FirebaseAuthService _auth;
 
   FirebaseFirestore get _firestore =>
-      _firestoreInyectado ?? FirebaseFirestore.instance;
+      _firestoreInyectado ?? FirebaseEntorno.firestore;
 
   @override
   bool get disponible => _auth.disponible && _auth.autenticadoEnFirebase;

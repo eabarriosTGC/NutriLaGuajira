@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -11,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/models/nino.dart';
 import '../data/repositorio.dart';
 import '../firebase_options.dart';
+import 'firebase_entorno.dart';
 
 /// Resultado de un intento de inicio de sesión.
 class ResultadoAutenticacion {
@@ -111,23 +113,25 @@ class FirebaseAuthService {
       // Persistencia offline de Firestore. En Android viene activa por
       // defecto; la fijamos explícitamente y sin bloquear el arranque.
       try {
-        FirebaseFirestore.instance.settings = const Settings(
-          persistenceEnabled: true,
-          cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
-        );
+        if (!FirebaseEntorno.enEmulador) {
+          FirebaseEntorno.firestore.settings = const Settings(
+            persistenceEnabled: true,
+            cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+          );
+        }
       } catch (_) {
         // Algunas plataformas (web) no permiten estos ajustes.
       }
 
       // Firebase Auth restaura la sesión desde disco aunque no haya red.
-      final actual = FirebaseAuth.instance.currentUser;
+      final actual = FirebaseEntorno.auth.currentUser;
       if (actual != null) {
         _uid = actual.uid;
         _email = actual.email;
         _nombre = actual.displayName?.trim().isNotEmpty == true
             ? actual.displayName
             : _nombreDesdeEmail(actual.email);
-        await _guardarIdentidad(_uid!, _email, _nombre);
+        // La credencial offline pertenece al último login con contraseña.
       }
     } catch (error) {
       _disponible = false;
@@ -178,7 +182,7 @@ class FirebaseAuthService {
     }
 
     try {
-      final credencial = await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final credencial = await FirebaseEntorno.auth.signInWithEmailAndPassword(
         email: normalizarEmail(limpio),
         password: clave,
       );
@@ -195,8 +199,7 @@ class FirebaseAuthService {
           ? usuarioFirebase.displayName
           : _nombreDesdeEmail(_email);
 
-      await _guardarIdentidad(_uid!, _email, _nombre);
-      await _guardarCredencialOffline(_email!, clave);
+      await _guardarCredencialOffline(_uid!, _email!, _nombre, clave);
 
       return ResultadoAutenticacion(
         exito: true,
@@ -209,16 +212,7 @@ class FirebaseAuthService {
         ),
       );
     } on FirebaseAuthException catch (error) {
-      // Sin red o token caducado: se permite el acceso con la sesión guardada.
-      if (_esErrorDeRed(error)) {
-        final guardada = await _conSesionGuardada(limpio, clave);
-        if (guardada != null) return guardada;
-        return const ResultadoAutenticacion.fallo(
-          'Sin conexión y no se pudo validar la sesión guardada. '
-          'Verifica tu contraseña o conéctate a Internet.',
-        );
-      }
-      return ResultadoAutenticacion.fallo(_mensajeError(error));
+      return resolverFalloDeAcceso(error, limpio, clave);
     } catch (error) {
       // Cualquier fallo inesperado (plugin, configuración…) no debe dejar al
       // promotor fuera de la app si ya había iniciado sesión antes.
@@ -228,11 +222,35 @@ class FirebaseAuthService {
     }
   }
 
+  @visibleForTesting
+  Future<ResultadoAutenticacion> resolverFalloDeAcceso(
+    FirebaseAuthException error,
+    String correo,
+    String clave, {
+    Future<List<ConnectivityResult>> Function()? consultarRed,
+  }) async {
+    var sinRed = _esErrorDeRed(error);
+    if (error.code == 'unknown') {
+      try {
+        final redes = await (consultarRed ?? Connectivity().checkConnectivity)();
+        sinRed = redes.isNotEmpty && redes.every((r) => r == ConnectivityResult.none);
+      } catch (_) {
+        sinRed = false;
+      }
+    }
+    if (!sinRed) return ResultadoAutenticacion.fallo(_mensajeError(error));
+    return await _conSesionGuardada(correo, clave) ??
+        const ResultadoAutenticacion.fallo(
+          'Sin conexión y no se pudo validar la sesión guardada. '
+          'Verifica tu contraseña o conéctate a Internet.',
+        );
+  }
+
   /// Cierra la sesión de Firebase y borra la sesión local guardada.
   Future<void> cerrarSesion() async {
     try {
-      if (_disponible && FirebaseAuth.instance.currentUser != null) {
-        await FirebaseAuth.instance.signOut();
+      if (_disponible && FirebaseEntorno.auth.currentUser != null) {
+        await FirebaseEntorno.auth.signOut();
       }
     } catch (_) {
       // Best-effort: aunque falle la red, la sesión local se limpia igual.
@@ -315,26 +333,19 @@ class FirebaseAuthService {
     }
   }
 
-  Future<void> _guardarIdentidad(
+  Future<void> _guardarCredencialOffline(
     String uid,
-    String? email,
+    String email,
     String? nombre,
+    String clave,
   ) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefUid, uid);
-      if (email != null) await prefs.setString(_prefEmail, email);
-      if (nombre != null) await prefs.setString(_prefNombre, nombre);
-    } catch (_) {
-      // No es crítico: Firebase Auth ya persistió la sesión.
-    }
-  }
-
-  Future<void> _guardarCredencialOffline(String email, String clave) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
       final salt = _generarSalt();
+      await prefs.remove(_prefHash);
+      await prefs.setString(_prefUid, uid);
       await prefs.setString(_prefEmail, email);
+      await prefs.setString(_prefNombre, nombre ?? email);
       await prefs.setString(_prefSalt, salt);
       await prefs.setString(_prefHash, _hash(clave, salt));
     } catch (_) {

@@ -175,7 +175,8 @@ ThemeData construirTemaAltoContraste() {
         fontWeight: FontWeight.w700,
         color: Colors.black,
       ),
-      subtitleTextStyle: TextStyle(
+      subtitleTextStyle: Typography.material2021().englishLike.bodyMedium!.copyWith(
+        inherit: false,
         fontSize: 15 * escalaTipograficaAltoContraste,
         fontWeight: FontWeight.w600,
         color: Colors.black,

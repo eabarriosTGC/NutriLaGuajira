@@ -107,14 +107,14 @@ void main() {
       expect(tendenciaEntre(anterior: null, actual: -2), isNull);
     });
 
-    test('actual mayor que anterior es Mejorando', () {
+    test('actual mayor que anterior es Z P/T subió', () {
       expect(
         tendenciaEntre(anterior: -2.5, actual: -1.5),
         TendenciaProgreso.mejorando,
       );
     });
 
-    test('actual menor que anterior es En riesgo', () {
+    test('actual menor que anterior es Z P/T bajó', () {
       expect(
         tendenciaEntre(anterior: -1.5, actual: -2.5),
         TendenciaProgreso.enRiesgo,
@@ -153,13 +153,13 @@ void main() {
     test('el gris de Estable no se confunde con verde ni rojo', () {
       expect(TendenciaProgreso.estable.color, isNot(Semaforo.verde));
       expect(TendenciaProgreso.estable.color, isNot(Semaforo.rojo));
-      expect(TendenciaProgreso.mejorando.color, Semaforo.verde);
-      expect(TendenciaProgreso.enRiesgo.color, Semaforo.rojo);
+      expect(TendenciaProgreso.mejorando.color, grisTendencia);
+      expect(TendenciaProgreso.enRiesgo.color, grisTendencia);
     });
   });
 
   group('TarjetaProgresoNutricional con historial', () {
-    testWidgets('actual > anterior muestra "Mejorando" con flecha ↗ verde', (
+    testWidgets('actual > anterior muestra "Z P/T subió" con flecha ↗', (
       tester,
     ) async {
       await _montar(tester, [
@@ -167,16 +167,16 @@ void main() {
         _evaluacion(id: 1, fecha: DateTime(2026, 1, 10), z: -2.4),
       ]);
 
-      expect(find.text('Mejorando'), findsOneWidget);
+      expect(find.text('Z P/T subió'), findsOneWidget);
       expect(find.text('↗'), findsOneWidget);
       expect(find.text('→'), findsNothing);
       expect(find.text('↘'), findsNothing);
 
       final flecha = tester.widget<Text>(find.text('↗'));
-      expect(flecha.style?.color, Semaforo.verde);
+      expect(flecha.style?.color, grisTendencia);
     });
 
-    testWidgets('actual < anterior muestra "En riesgo" con flecha ↘ roja', (
+    testWidgets('actual < anterior muestra "Z P/T bajó" con flecha ↘', (
       tester,
     ) async {
       await _montar(tester, [
@@ -184,13 +184,13 @@ void main() {
         _evaluacion(id: 1, fecha: DateTime(2026, 1, 10), z: -1.2),
       ]);
 
-      expect(find.text('En riesgo'), findsOneWidget);
+      expect(find.text('Z P/T bajó'), findsOneWidget);
       expect(find.text('↘'), findsOneWidget);
       expect(find.text('↗'), findsNothing);
       expect(find.text('→'), findsNothing);
 
       final flecha = tester.widget<Text>(find.text('↘'));
-      expect(flecha.style?.color, Semaforo.rojo);
+      expect(flecha.style?.color, grisTendencia);
     });
 
     testWidgets('diferencia dentro de la tolerancia muestra "Estable" con →', (
@@ -201,7 +201,7 @@ void main() {
         _evaluacion(id: 1, fecha: DateTime(2026, 1, 10), z: -2.35),
       ]);
 
-      expect(find.text('Estable'), findsOneWidget);
+      expect(find.text('Z P/T estable'), findsOneWidget);
       expect(find.text('→'), findsOneWidget);
       expect(find.text('↗'), findsNothing);
       expect(find.text('↘'), findsNothing);
@@ -217,7 +217,7 @@ void main() {
         _evaluacion(id: 8, fecha: DateTime(2026, 3, 10), z: -1.2),
       ]);
 
-      expect(find.text('Mejorando'), findsOneWidget);
+      expect(find.text('Z P/T subió'), findsOneWidget);
       expect(find.text('↗'), findsOneWidget);
       // El marcador usa el Z de la evaluación MÁS RECIENTE (-1.2 -> 0.56).
       expect(_posicionRelativaMarcador(tester), closeTo(0.56, 0.01));
@@ -246,9 +246,9 @@ void main() {
       expect(find.text('↗'), findsNothing);
       expect(find.text('→'), findsNothing);
       expect(find.text('↘'), findsNothing);
-      expect(find.text('Mejorando'), findsNothing);
-      expect(find.text('Estable'), findsNothing);
-      expect(find.text('En riesgo'), findsNothing);
+      expect(find.text('Z P/T subió'), findsNothing);
+      expect(find.text('Z P/T estable'), findsNothing);
+      expect(find.text('Z P/T bajó'), findsNothing);
 
       expect(find.textContaining('otra medición'), findsOneWidget);
     });
