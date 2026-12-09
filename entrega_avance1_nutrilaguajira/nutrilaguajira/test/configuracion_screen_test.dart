@@ -2,11 +2,34 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/app_services.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
+import 'package:nutrilaguajira/data/repositorio.dart';
 import 'package:nutrilaguajira/screens/configuracion_screen.dart';
+import 'package:nutrilaguajira/screens/recuperar_historial_screen.dart';
 import 'package:nutrilaguajira/services/firebase_auth_service.dart';
 import 'package:nutrilaguajira/services/preferencias_app.dart';
+import 'package:nutrilaguajira/services/recuperacion_historial_service.dart';
 import 'package:nutrilaguajira/theme/tema.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _ObservadorRutas extends NavigatorObserver {
+  final List<Route<dynamic>> rutas = <Route<dynamic>>[];
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    rutas.add(route);
+  }
+}
+
+/// Recupera sin Firestore ni SQLite para observar qué publica la pantalla.
+class _ServicioRecuperacionFijo extends RecuperacionHistorialService {
+  _ServicioRecuperacionFijo(this.resultado) : super(repo: Repositorio());
+
+  final ResultadoRecuperacionHistorial resultado;
+
+  @override
+  Future<ResultadoRecuperacionHistorial> recuperar({String? autorUid}) async =>
+      resultado;
+}
 
 /// S6.3-S6.4: el interruptor de alto contraste de la pantalla de configuración
 /// lee y escribe la preferencia persistida.
@@ -14,7 +37,10 @@ void main() {
   setUp(Sesion.cerrar);
   tearDown(Sesion.cerrar);
 
-  Future<PreferenciasApp> montar(WidgetTester tester) async {
+  Future<PreferenciasApp> montar(
+    WidgetTester tester, {
+    NavigatorObserver? observador,
+  }) async {
     tester.view.physicalSize = const Size(1000, 2200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -26,6 +52,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: construirTema(Brightness.light),
+        navigatorObservers: observador == null
+            ? const <NavigatorObserver>[]
+            : <NavigatorObserver>[observador],
         home: ConfiguracionScreen(preferencias: preferencias),
       ),
     );
@@ -134,5 +163,70 @@ void main() {
     await montar(tester);
 
     expect(find.byKey(const Key('abrir-recuperar-historial')), findsNothing);
+  });
+
+  // S6: esta puerta no publica por su cuenta, abre el único punto de paso y es
+  // esa pantalla la que informa el mismo resultado que las otras dos.
+  testWidgets('desde Configuración publica el mismo resultado (S6)', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    Sesion.aplicar(
+      const ResultadoAutenticacion(
+        exito: true,
+        enLinea: true,
+        uid: 'uid-ana',
+        usuario: Usuario(usuario: 'ana@test.local', clave: '', nombre: 'Ana'),
+      ),
+    );
+    final observador = _ObservadorRutas();
+    await montar(tester, observador: observador);
+
+    await tester.tap(find.byKey(const Key('abrir-recuperar-historial')));
+    await tester.pump();
+
+    final ruta = observador.rutas.last as MaterialPageRoute<dynamic>;
+    final destino = ruta.builder(
+      tester.element(find.byType(ConfiguracionScreen)),
+    );
+    expect(destino, isA<RecuperarHistorialScreen>());
+    expect((destino as RecuperarHistorialScreen).registrarLectura, isNull);
+
+    String? autorPublicado;
+    bool? confirmadaPublicada;
+    String? mensajePublicado;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: construirTema(Brightness.light),
+        home: RecuperarHistorialScreen(
+          servicio: _ServicioRecuperacionFijo(
+            const ResultadoRecuperacionHistorial(
+              autorUid: 'uid-ana',
+              exito: true,
+              desdeServidor: true,
+              ninosInsertados: 1,
+              evaluacionesInsertadas: 2,
+              detalle:
+                  'Recuperadas 3 fichas/evaluaciones nuevas o actualizadas.',
+            ),
+          ),
+          registrarLectura:
+              ({
+                required String autorUid,
+                required bool confirmada,
+                String? mensaje,
+              }) {
+                autorPublicado = autorUid;
+                confirmadaPublicada = confirmada;
+                mensajePublicado = mensaje;
+              },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(autorPublicado, 'uid-ana');
+    expect(confirmadaPublicada, isTrue);
+    expect(mensajePublicado, '2 visitas recuperadas en este teléfono');
   });
 }

@@ -11,6 +11,7 @@ import 'package:nutrilaguajira/screens/mapa_riesgo_screen.dart';
 import 'package:nutrilaguajira/screens/recuperar_historial_screen.dart';
 import 'package:nutrilaguajira/screens/seleccion_nino_screen.dart';
 import 'package:nutrilaguajira/services/firebase_auth_service.dart';
+import 'package:nutrilaguajira/services/recuperacion_historial_service.dart';
 import 'package:nutrilaguajira/services/sync_manager.dart';
 import 'package:nutrilaguajira/theme/tema.dart';
 import 'package:nutrilaguajira/widgets/tarjeta_estado_sync.dart';
@@ -97,6 +98,48 @@ class _ObservadorRutas extends NavigatorObserver {
     rutas.add(route);
   }
 }
+
+/// Servicio de recuperación sin Firestore ni SQLite, para observar qué publica
+/// la pantalla de recuperación desde cada puerta (S6).
+class _ServicioRecuperacionFijo extends RecuperacionHistorialService {
+  _ServicioRecuperacionFijo(this.resultado) : super(repo: Repositorio());
+
+  final ResultadoRecuperacionHistorial resultado;
+
+  @override
+  Future<ResultadoRecuperacionHistorial> recuperar({String? autorUid}) async =>
+      resultado;
+}
+
+/// Captura lo que la recuperación publica en el panel.
+class _Publicacion {
+  int llamadas = 0;
+  String? autorUid;
+  bool? confirmada;
+  String? mensaje;
+
+  void registrar({
+    required String autorUid,
+    required bool confirmada,
+    String? mensaje,
+  }) {
+    llamadas++;
+    this.autorUid = autorUid;
+    this.confirmada = confirmada;
+    this.mensaje = mensaje;
+  }
+}
+
+/// Ana recupera un niño y dos visitas en un teléfono nuevo (S4 y S6).
+const ResultadoRecuperacionHistorial _resultadoDosVisitas =
+    ResultadoRecuperacionHistorial(
+      autorUid: 'uid-ana',
+      exito: true,
+      desdeServidor: true,
+      ninosInsertados: 1,
+      evaluacionesInsertadas: 2,
+      detalle: 'Recuperadas 3 fichas/evaluaciones nuevas o actualizadas.',
+    );
 
 ResumenZona _zona(
   String nombre, {
@@ -407,6 +450,61 @@ void main() {
       await _montar(tester, repo: _RepoFalso());
 
       expect(find.text(etiqueta), findsNothing);
+    });
+
+    // T8: la envoltura `_RecuperacionObservada` desapareció, así que el inicio
+    // abre la pantalla de recuperación sin inyectarle nada y no existe una
+    // segunda instancia del servicio.
+    testWidgets('abre la pantalla de recuperación sin envolver el servicio', (
+      tester,
+    ) async {
+      entrar('uid-ana');
+      final observador = await _montar(tester, repo: _RepoFalso());
+
+      await tester.tap(find.text(etiqueta));
+      await tester.pump();
+
+      final ruta = observador.rutas.last as MaterialPageRoute<dynamic>;
+      final destino = ruta.builder(tester.element(find.byType(HomeScreen)));
+
+      expect(destino, isA<RecuperarHistorialScreen>());
+      final pantalla = destino as RecuperarHistorialScreen;
+      expect(pantalla.servicio, isNull);
+      expect(pantalla.registrarLectura, isNull);
+    });
+
+    // S6: la puerta del inicio no publica por su cuenta; lo hace la pantalla de
+    // recuperación, el único punto de paso. Aquí se comprueba que esa pantalla
+    // publica el mismo literal desde esta puerta.
+    testWidgets('desde el inicio publica el mismo resultado (S6)', (
+      tester,
+    ) async {
+      entrar('uid-ana');
+      final observador = await _montar(tester, repo: _RepoFalso());
+
+      await tester.tap(find.text(etiqueta));
+      await tester.pump();
+
+      final ruta = observador.rutas.last as MaterialPageRoute<dynamic>;
+      final destino = ruta.builder(tester.element(find.byType(HomeScreen)));
+      expect(destino, isA<RecuperarHistorialScreen>());
+
+      final publicado = _Publicacion();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: construirTema(Brightness.light),
+          home: RecuperarHistorialScreen(
+            servicio: _ServicioRecuperacionFijo(_resultadoDosVisitas),
+            registrarLectura: publicado.registrar,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(publicado.llamadas, 1);
+      expect(publicado.autorUid, 'uid-ana');
+      expect(publicado.confirmada, isTrue);
+      expect(publicado.mensaje, '2 visitas recuperadas en este teléfono');
     });
   });
 

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import '../app_services.dart';
 import '../data/models/resumen_zona.dart';
 import '../data/repositorio.dart';
-import '../services/recuperacion_historial_service.dart';
 import '../services/sync_manager.dart';
 import '../widgets/componentes.dart';
 import '../widgets/dashboard_promotor.dart';
@@ -32,24 +31,6 @@ const String etiquetaRecuperarHistorial =
 final ValueNotifier<EstadoSync> _syncSinServicio = ValueNotifier(
   const EstadoSync(),
 );
-
-/// Recuperación envuelta para publicar su resultado en el estado de sync (S3).
-///
-/// El inicio es el único punto de entrada que abre la recuperación, así que
-/// informa a `SyncManager` si el servidor confirmó la lectura. La pantalla y el
-/// servicio de recuperación no cambian: solo se observa el resultado.
-class _RecuperacionObservada extends RecuperacionHistorialService {
-  _RecuperacionObservada({required super.repo, required this.alTerminar});
-
-  final void Function(ResultadoRecuperacionHistorial resultado) alTerminar;
-
-  @override
-  Future<ResultadoRecuperacionHistorial> recuperar({String? autorUid}) async {
-    final resultado = await super.recuperar(autorUid: autorUid);
-    alTerminar(resultado);
-    return resultado;
-  }
-}
 
 /// Pantalla de inicio: dashboard visual del promotor (módulo 5, S5.1-S5.2).
 ///
@@ -162,31 +143,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Abre la recuperación del historial y publica su resultado en el estado de
-  /// sincronización (S1 y S3).
-  Future<void> _abrirRecuperacion() async {
-    // Sin `AppServices` (pruebas) la pantalla usa su propio servicio.
-    final observado = AppServices.listo
-        ? _RecuperacionObservada(
-            repo: AppServices.repo,
-            alTerminar: _registrarLecturaRecuperada,
-          )
-        : null;
-    await _abrir(RecuperarHistorialScreen(servicio: observado));
-  }
-
-  /// Traduce el resultado de la recuperación a «lectura confirmada» o «no
-  /// confirmada» de la cuenta que leyó.
-  void _registrarLecturaRecuperada(ResultadoRecuperacionHistorial resultado) {
-    if (!AppServices.listo || resultado.omitido) return;
-    final uid = resultado.autorUid ?? Sesion.uid;
-    if (uid == null) return;
-    AppServices.sync.registrarLecturaRemota(
-      autorUid: uid,
-      confirmada: resultado.exito && resultado.desdeServidor,
-    );
-  }
-
   void _recargar() {
     if (!mounted) return;
     setState(() {
@@ -265,6 +221,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   // Recuperación en un teléfono nuevo (S1): solo con cuenta
                   // Firebase y cero fichas locales. Es el primer acceso porque
                   // es lo que necesita quien acaba de entrar en otro teléfono.
+                  // Abre la pantalla de recuperación directamente: ella es el
+                  // único punto de paso que publica el resultado (S6).
                   if (Sesion.esFirebase &&
                       carga != null &&
                       !carga.error &&
@@ -276,7 +234,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       descripcion:
                           'Trae desde la nube las fichas y visitas que ya '
                           'sincronizaste con esta cuenta',
-                      onTap: () => unawaited(_abrirRecuperacion()),
+                      onTap: () =>
+                          unawaited(_abrir(const RecuperarHistorialScreen())),
                     ),
                     const SizedBox(height: 14),
                   ],
