@@ -465,6 +465,131 @@ void main() {
     });
   });
 
+  // S6 y S8: el mensaje de la recuperación viaja con la lectura y nunca se
+  // publica en la cuenta que quedó activa después.
+  group('mensaje de la recuperación (S6 y S8)', () {
+    Future<SyncManager> managerPara(String uid) async {
+      final manager = SyncManager(
+        estrategia: _EstrategiaFalsa(
+          const ResultadoSincronizacion.omitido('nada pendiente'),
+        ),
+        repo: _RepoSinBase(),
+        conectividad: _RedFalsa(true),
+      );
+      // Punto de partida: la tarjeta mostraba «en línea» y sin lectura.
+      manager.estado.value = const EstadoSync(enLinea: true);
+      await manager.cambiarCuenta(uid);
+      return manager;
+    }
+
+    test('el mensaje acompaña a la lectura de la cuenta', () async {
+      final manager = await managerPara('uid-ana');
+
+      manager.registrarLecturaRemota(
+        autorUid: 'uid-ana',
+        confirmada: true,
+        mensaje: '2 visitas recuperadas en este teléfono',
+      );
+
+      expect(
+        manager.estado.value.mensaje,
+        '2 visitas recuperadas en este teléfono',
+      );
+      expect(manager.estado.value.lecturaRemota, LecturaRemota.confirmada);
+      await manager.detener();
+    });
+
+    test('una lectura fallida no se anuncia como consulta vacía', () async {
+      final manager = await managerPara('uid-ana');
+
+      manager.registrarLecturaRemota(
+        autorUid: 'uid-ana',
+        confirmada: false,
+        mensaje:
+            'No se confirmó la lectura del servidor: revisa la conexión y '
+            'reintenta.',
+      );
+
+      expect(manager.estado.value.lecturaRemota, LecturaRemota.noConfirmada);
+      expect(
+        manager.estado.value.mensaje,
+        isNot(
+          'El servidor respondió y no hay registros nuevos para esta cuenta',
+        ),
+      );
+      await manager.detener();
+    });
+
+    test('la cuenta nueva no hereda mensaje ni lectura de Ana (S8)', () async {
+      final manager = await managerPara('uid-ana');
+      manager.registrarLecturaRemota(
+        autorUid: 'uid-ana',
+        confirmada: true,
+        mensaje: '2 visitas recuperadas en este teléfono',
+      );
+
+      // Luis inicia sesión mientras termina la descarga de Ana.
+      await manager.cambiarCuenta('uid-luis');
+      manager.registrarLecturaRemota(
+        autorUid: 'uid-ana',
+        confirmada: true,
+        mensaje: '2 visitas recuperadas en este teléfono',
+      );
+
+      expect(manager.estado.value.lecturaRemota, LecturaRemota.sinLectura);
+      expect(manager.estado.value.mensaje, isNull);
+      await manager.detener();
+    });
+
+    testWidgets('el panel muestra el mensaje de la recuperación (S6)', (
+      tester,
+    ) async {
+      final manager = await managerPara('uid-ana');
+      manager.registrarLecturaRemota(
+        autorUid: 'uid-ana',
+        confirmada: true,
+        mensaje: '2 visitas recuperadas en este teléfono',
+      );
+
+      await _montar(tester, estado: manager.estado.value, onSincronizar: () {});
+
+      expect(
+        find.text('2 visitas recuperadas en este teléfono'),
+        findsOneWidget,
+      );
+      expect(find.text('Lectura del servidor confirmada'), findsOneWidget);
+      await manager.detener();
+    });
+
+    testWidgets('el panel de Luis no muestra el mensaje de Ana (S8)', (
+      tester,
+    ) async {
+      final manager = await managerPara('uid-ana');
+      manager.registrarLecturaRemota(
+        autorUid: 'uid-ana',
+        confirmada: true,
+        mensaje: '2 visitas recuperadas en este teléfono',
+      );
+      await manager.cambiarCuenta('uid-luis');
+      manager.registrarLecturaRemota(
+        autorUid: 'uid-ana',
+        confirmada: true,
+        mensaje: '2 visitas recuperadas en este teléfono',
+      );
+
+      await _montar(
+        tester,
+        estado: manager.estado.value.copyWith(enLinea: true),
+        onSincronizar: () {},
+      );
+
+      expect(find.text('2 visitas recuperadas en este teléfono'), findsNothing);
+      expect(find.text('Lectura del servidor confirmada'), findsNothing);
+      expect(find.text('Sin pendientes de tu cuenta'), findsOneWidget);
+      await manager.detener();
+    });
+  });
+
   testWidgets('el botón habilita la sincronización manual', (tester) async {
     var sincronizaciones = 0;
     await _montar(

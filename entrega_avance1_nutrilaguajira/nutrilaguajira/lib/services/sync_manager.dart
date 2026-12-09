@@ -175,17 +175,21 @@ class SyncManager {
   /// Publica el resultado de la última lectura del historial en la nube.
   ///
   /// Lo usa la recuperación explícita: [confirmada] solo es `true` si
-  /// Firestore respondió desde el servidor. Se ignora si la cuenta cambió,
-  /// porque la confirmación pertenece a la cuenta que leyó.
+  /// Firestore respondió desde el servidor, y [mensaje] es el texto que ve el
+  /// promotor en el panel (S6). Tanto la lectura como su mensaje se ignoran si
+  /// la cuenta cambió, porque la confirmación pertenece a la cuenta que leyó
+  /// (S8).
   void registrarLecturaRemota({
     required String autorUid,
     required bool confirmada,
+    String? mensaje,
   }) {
     if (autorUid != _autorUid) return;
     estado.value = estado.value.copyWith(
       lecturaRemota: confirmada
           ? LecturaRemota.confirmada
           : LecturaRemota.noConfirmada,
+      mensaje: mensaje,
     );
   }
 
