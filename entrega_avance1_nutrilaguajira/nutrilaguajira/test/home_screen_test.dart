@@ -8,6 +8,7 @@ import 'package:nutrilaguajira/data/repositorio.dart';
 import 'package:nutrilaguajira/screens/configuracion_screen.dart';
 import 'package:nutrilaguajira/screens/home_screen.dart';
 import 'package:nutrilaguajira/screens/mapa_riesgo_screen.dart';
+import 'package:nutrilaguajira/screens/recuperar_historial_screen.dart';
 import 'package:nutrilaguajira/screens/seleccion_nino_screen.dart';
 import 'package:nutrilaguajira/services/firebase_auth_service.dart';
 import 'package:nutrilaguajira/services/sync_manager.dart';
@@ -26,6 +27,7 @@ class _RepoFalso extends Repositorio {
     this.tamizajesSemana = 0,
     this.casosRojos = 0,
     this.pendientes = 0,
+    this.fichasLocales = 0,
     this.ultimoTamizaje,
     List<ResumenZona>? zonas,
     this.error,
@@ -34,6 +36,10 @@ class _RepoFalso extends Repositorio {
   final int tamizajesSemana;
   final int casosRojos;
   final int pendientes;
+
+  /// Fichas guardadas en el teléfono (`Repositorio.contarNinos`).
+  final int fichasLocales;
+
   final DateTime? ultimoTamizaje;
   final List<ResumenZona> zonas;
   final Object? error;
@@ -62,6 +68,12 @@ class _RepoFalso extends Repositorio {
   Future<int> contarPendientes({String? autorUid}) async {
     _quizasFalla();
     return pendientes;
+  }
+
+  @override
+  Future<int> contarNinos() async {
+    _quizasFalla();
+    return fichasLocales;
   }
 
   @override
@@ -337,8 +349,64 @@ void main() {
       estado.value = const EstadoSync(enLinea: true);
       await tester.pumpAndSettle();
 
-      expect(find.text('Todo sincronizado'), findsOneWidget);
+      expect(find.text('Sin pendientes de tu cuenta'), findsOneWidget);
+      expect(find.text('Todo sincronizado'), findsNothing);
       expect(find.text('Datos solo en este teléfono'), findsNothing);
+    });
+  });
+
+  group('recuperar fichas de otro teléfono (S1)', () {
+    const etiqueta = 'Recuperar mis fichas de otro teléfono';
+
+    /// Inicia sesión sin red como [uid] (Firebase si no lleva el prefijo demo).
+    void entrar(String uid, [String nombre = 'Ana Uriana']) {
+      Sesion.aplicar(
+        ResultadoAutenticacion(
+          exito: true,
+          usuario: Usuario(
+            usuario: 'promotora',
+            clave: 'clave',
+            nombre: nombre,
+          ),
+          uid: uid,
+        ),
+      );
+    }
+
+    testWidgets(
+      'con cuenta Firebase y cero fichas ofrece recuperar el historial',
+      (tester) async {
+        entrar('uid-ana');
+        final observador = await _montar(tester, repo: _RepoFalso());
+
+        expect(find.text(etiqueta), findsOneWidget);
+        await _verificarDestino(
+          tester,
+          observador,
+          find.text(etiqueta),
+          isA<RecuperarHistorialScreen>(),
+        );
+      },
+    );
+
+    testWidgets('con fichas locales no ofrece recuperar', (tester) async {
+      entrar('uid-ana');
+      await _montar(tester, repo: _RepoFalso(fichasLocales: 2));
+
+      expect(find.text(etiqueta), findsNothing);
+    });
+
+    testWidgets('la cuenta demo no ofrece recuperar', (tester) async {
+      entrar('local:promotora');
+      await _montar(tester, repo: _RepoFalso());
+
+      expect(find.text(etiqueta), findsNothing);
+    });
+
+    testWidgets('sin sesión no ofrece recuperar', (tester) async {
+      await _montar(tester, repo: _RepoFalso());
+
+      expect(find.text(etiqueta), findsNothing);
     });
   });
 
@@ -407,6 +475,9 @@ void main() {
       );
 
       expect(find.text('Nunca se subió desde esta cuenta'), findsOneWidget);
+      // S2: la fila anterior no puede convivir con un título triunfalista.
+      expect(find.text('Todo sincronizado'), findsNothing);
+      expect(find.text('Sin pendientes de tu cuenta'), findsOneWidget);
     });
   });
 }

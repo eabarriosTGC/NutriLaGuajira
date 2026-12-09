@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../app_services.dart';
 import '../data/models/resumen_zona.dart';
 import '../data/repositorio.dart';
+import '../services/recuperacion_historial_service.dart';
 import '../services/sync_manager.dart';
 import '../widgets/componentes.dart';
 import '../widgets/dashboard_promotor.dart';
@@ -16,9 +17,14 @@ import 'historial_screen.dart';
 import 'login_screen.dart';
 import 'jornada_screen.dart';
 import 'mapa_riesgo_screen.dart';
+import 'recuperar_historial_screen.dart';
 import 'remisiones_screen.dart';
 import 'reportes_screen.dart';
 import 'zonas_riesgo_screen.dart';
+
+/// Etiqueta literal de la entrada de recuperación en el inicio (S1).
+const String etiquetaRecuperarHistorial =
+    'Recuperar mis fichas de otro teléfono';
 
 /// Estado de sync que se muestra cuando `AppServices` aún no arrancó (pruebas).
 ///
@@ -26,6 +32,24 @@ import 'zonas_riesgo_screen.dart';
 final ValueNotifier<EstadoSync> _syncSinServicio = ValueNotifier(
   const EstadoSync(),
 );
+
+/// Recuperación envuelta para publicar su resultado en el estado de sync (S3).
+///
+/// El inicio es el único punto de entrada que abre la recuperación, así que
+/// informa a `SyncManager` si el servidor confirmó la lectura. La pantalla y el
+/// servicio de recuperación no cambian: solo se observa el resultado.
+class _RecuperacionObservada extends RecuperacionHistorialService {
+  _RecuperacionObservada({required super.repo, required this.alTerminar});
+
+  final void Function(ResultadoRecuperacionHistorial resultado) alTerminar;
+
+  @override
+  Future<ResultadoRecuperacionHistorial> recuperar({String? autorUid}) async {
+    final resultado = await super.recuperar(autorUid: autorUid);
+    alTerminar(resultado);
+    return resultado;
+  }
+}
 
 /// Pantalla de inicio: dashboard visual del promotor (módulo 5, S5.1-S5.2).
 ///
@@ -102,7 +126,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _recargar();
   }
 
-  /// Carga los cinco agregados en paralelo (SC.3).
+  /// Carga los cinco agregados en paralelo (SC.3), más el conteo de fichas
+  /// locales que decide si el inicio ofrece recuperar el historial (S1).
   ///
   /// Cualquier fallo de SQLite se reporta como [CargaDashboard.error] para que
   /// el dashboard muestre un aviso en lugar de una pantalla roja.
@@ -119,6 +144,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         repo.contarPendientes(autorUid: Sesion.uid),
         repo.ultimaEvaluacionFecha(),
         repo.resumenPorRancheria(),
+        repo.contarNinos(),
       ]);
       return CargaDashboard(
         ResumenDashboard(
@@ -127,12 +153,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           pendientes: resultados[2]! as int,
           ultimoTamizaje: resultados[3] as DateTime?,
           zonas: (resultados[4]! as List<ResumenZona>),
+          fichasLocales: resultados[5]! as int,
         ),
       );
     } catch (error) {
       debugPrint('[NutriLaGuajira] No se pudo cargar el inicio: $error');
       return const CargaDashboard(ResumenDashboard.vacio, error: true);
     }
+  }
+
+  /// Abre la recuperación del historial y publica su resultado en el estado de
+  /// sincronización (S1 y S3).
+  Future<void> _abrirRecuperacion() async {
+    // Sin `AppServices` (pruebas) la pantalla usa su propio servicio.
+    final observado = AppServices.listo
+        ? _RecuperacionObservada(
+            repo: AppServices.repo,
+            alTerminar: _registrarLecturaRecuperada,
+          )
+        : null;
+    await _abrir(RecuperarHistorialScreen(servicio: observado));
+  }
+
+  /// Traduce el resultado de la recuperación a «lectura confirmada» o «no
+  /// confirmada» de la cuenta que leyó.
+  void _registrarLecturaRecuperada(ResultadoRecuperacionHistorial resultado) {
+    if (!AppServices.listo || resultado.omitido) return;
+    final uid = resultado.autorUid ?? Sesion.uid;
+    if (uid == null) return;
+    AppServices.sync.registrarLecturaRemota(
+      autorUid: uid,
+      confirmada: resultado.exito && resultado.desdeServidor,
+    );
   }
 
   void _recargar() {
@@ -210,6 +262,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     onRefrescar: _recargar,
                   ),
                   const SizedBox(height: 24),
+                  // Recuperación en un teléfono nuevo (S1): solo con cuenta
+                  // Firebase y cero fichas locales. Es el primer acceso porque
+                  // es lo que necesita quien acaba de entrar en otro teléfono.
+                  if (Sesion.esFirebase &&
+                      carga != null &&
+                      !carga.error &&
+                      carga.resumen.fichasLocales == 0) ...[
+                    BotonMenu(
+                      key: const Key('recuperar-fichas-otro-telefono'),
+                      icono: Icons.cloud_download,
+                      titulo: etiquetaRecuperarHistorial,
+                      descripcion:
+                          'Trae desde la nube las fichas y visitas que ya '
+                          'sincronizaste con esta cuenta',
+                      onTap: () => unawaited(_abrirRecuperacion()),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   // 6. Menú de módulos (S5.1). "Nuevo Tamizaje" no se repite:
                   // ya es el acceso rápido destacado de arriba (S5.2.3).
                   BotonMenu(

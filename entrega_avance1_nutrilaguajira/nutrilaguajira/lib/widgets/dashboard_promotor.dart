@@ -32,6 +32,7 @@ class ResumenDashboard {
     required this.pendientes,
     required this.zonas,
     this.ultimoTamizaje,
+    this.fichasLocales = 0,
   });
 
   final int tamizajesSemana;
@@ -40,6 +41,12 @@ class ResumenDashboard {
 
   /// Consolidado por ranchería, tal como lo devuelve el repositorio (S4.5).
   final List<ResumenZona> zonas;
+
+  /// Fichas guardadas en este teléfono (`Repositorio.contarNinos`, S1).
+  ///
+  /// El dashboard no la pinta: la usa el inicio para ofrecer la recuperación
+  /// cuando una cuenta Firebase entra sin ninguna ficha local.
+  final int fichasLocales;
 
   /// Fecha del último tamizaje registrado en este teléfono (S8.3).
   final DateTime? ultimoTamizaje;
