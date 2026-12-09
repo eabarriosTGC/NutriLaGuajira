@@ -6,6 +6,27 @@ import '../data/repositorio.dart';
 import 'conectividad_service.dart';
 import 'firestore_strategy.dart';
 
+/// Confirmación del servidor sobre los datos de la cuenta activa (S3).
+///
+/// Un `bool` no alcanza: hay que distinguir «nunca se habló con la nube» de
+/// «el servidor respondió y no había nada nuevo». Por eso la lectura remota es
+/// un estado explícito de tres valores y la tarjeta nunca deduce la copia
+/// remota solo de `pendientes == 0`.
+enum LecturaRemota {
+  /// La cuenta no tiene ninguna confirmación del servidor en este teléfono.
+  sinLectura,
+
+  /// Se intentó leer o subir y el servidor no confirmó (error, caché o fallo
+  /// de red).
+  noConfirmada,
+
+  /// El servidor confirmó una lectura o una subida de la cuenta activa.
+  ///
+  /// También cubre una lectura confirmada que no trajo fichas nuevas: el
+  /// servidor respondió, aunque el resultado esté vacío.
+  confirmada,
+}
+
 /// Estado observable de la sincronización, consumido por la pantalla principal.
 ///
 /// Todo lo que se muestra pertenece a **la cuenta activa**. Los registros
@@ -19,6 +40,7 @@ class EstadoSync {
     this.pendientes = 0,
     this.fichasHeredadas = 0,
     this.ultimaSubidaConfirmada,
+    this.lecturaRemota = LecturaRemota.sinLectura,
     this.mensaje,
   });
 
@@ -43,8 +65,18 @@ class EstadoSync {
   /// teléfono. No se hereda de otra cuenta ni de una preferencia global.
   final DateTime? ultimaSubidaConfirmada;
 
+  /// Última confirmación del servidor para esta cuenta.
+  ///
+  /// Es independiente de [ultimaSubidaConfirmada]: una cuenta recuperada en un
+  /// teléfono nuevo puede tener lectura confirmada y ninguna subida propia.
+  final LecturaRemota lecturaRemota;
+
   final String? mensaje;
 
+  /// `true` si no hay registros locales pendientes de subir.
+  ///
+  /// No implica que exista una copia remota confirmada: para eso está
+  /// [lecturaRemota].
   bool get todoSincronizado => pendientes == 0;
 
   EstadoSync copyWith({
@@ -53,6 +85,7 @@ class EstadoSync {
     int? pendientes,
     int? fichasHeredadas,
     DateTime? ultimaSubidaConfirmada,
+    LecturaRemota? lecturaRemota,
     String? mensaje,
   }) => EstadoSync(
     enLinea: enLinea ?? this.enLinea,
@@ -61,6 +94,7 @@ class EstadoSync {
     fichasHeredadas: fichasHeredadas ?? this.fichasHeredadas,
     ultimaSubidaConfirmada:
         ultimaSubidaConfirmada ?? this.ultimaSubidaConfirmada,
+    lecturaRemota: lecturaRemota ?? this.lecturaRemota,
     mensaje: mensaje ?? this.mensaje,
   );
 }
@@ -127,7 +161,8 @@ class SyncManager {
   /// Cambia la cuenta activa sin reiniciar la escucha de conectividad.
   ///
   /// Limpia inmediatamente el estado de la cuenta anterior para que la tarjeta
-  /// nunca muestre pendientes o una fecha que no pertenecen al usuario actual.
+  /// nunca muestre pendientes, una fecha o una lectura remota que no
+  /// pertenecen al usuario actual.
   Future<void> cambiarCuenta(String? autorUid) async {
     _autorUid = autorUid;
     estado.value = EstadoSync(
@@ -135,6 +170,23 @@ class SyncManager {
       sincronizando: estado.value.sincronizando,
     );
     await refrescar();
+  }
+
+  /// Publica el resultado de la última lectura del historial en la nube.
+  ///
+  /// Lo usa la recuperación explícita: [confirmada] solo es `true` si
+  /// Firestore respondió desde el servidor. Se ignora si la cuenta cambió,
+  /// porque la confirmación pertenece a la cuenta que leyó.
+  void registrarLecturaRemota({
+    required String autorUid,
+    required bool confirmada,
+  }) {
+    if (autorUid != _autorUid) return;
+    estado.value = estado.value.copyWith(
+      lecturaRemota: confirmada
+          ? LecturaRemota.confirmada
+          : LecturaRemota.noConfirmada,
+    );
   }
 
   Future<void> detener() async {
@@ -174,6 +226,7 @@ class SyncManager {
         pendientes: resultados[0]! as int,
         fichasHeredadas: resultados[1]! as int,
         ultimaSubidaConfirmada: resultados[2] as DateTime?,
+        lecturaRemota: actual.lecturaRemota,
         mensaje: actual.mensaje,
       );
     } catch (error) {
@@ -196,6 +249,7 @@ class SyncManager {
       pendientes: actual.pendientes,
       fichasHeredadas: actual.fichasHeredadas,
       ultimaSubidaConfirmada: actual.ultimaSubidaConfirmada,
+      lecturaRemota: actual.lecturaRemota,
       mensaje: actual.mensaje,
     );
 
@@ -209,16 +263,29 @@ class SyncManager {
       if (uid == _autorUid) {
         await refrescar();
         final vigente = estado.value;
+        final falloDeRed = !resultado.exito && !resultado.omitido;
+        final bool enLinea;
+        if (falloDeRed) {
+          // La radio puede decir «hay red» y Firestore no responder: el intento
+          // fallido es la única evidencia real de que no hay alcance (S5).
+          enLinea = false;
+        } else if (resultado.omitido) {
+          enLinea = await _conectividad.hayRed();
+        } else {
+          enLinea = true;
+        }
         estado.value = EstadoSync(
-          enLinea: resultado.omitido
-              ? vigente.enLinea
-              : (resultado.exito ? true : vigente.enLinea),
+          enLinea: enLinea,
           sincronizando: false,
           pendientes: vigente.pendientes,
           fichasHeredadas: vigente.fichasHeredadas,
           // Se relee de SQLite; una ejecución vacía o fallida conserva la
           // fecha anterior porque la estrategia no la reescribió.
           ultimaSubidaConfirmada: vigente.ultimaSubidaConfirmada,
+          lecturaRemota: _lecturaTrasSincronizar(
+            vigente.lecturaRemota,
+            resultado,
+          ),
           mensaje: resultado.detalle,
         );
       }
@@ -228,11 +295,12 @@ class SyncManager {
       debugPrint('[NutriLaGuajira] Sincronización inesperada: $error');
       if (uid == _autorUid) {
         estado.value = EstadoSync(
-          enLinea: estado.value.enLinea,
+          enLinea: false,
           sincronizando: false,
           pendientes: estado.value.pendientes,
           fichasHeredadas: estado.value.fichasHeredadas,
           ultimaSubidaConfirmada: estado.value.ultimaSubidaConfirmada,
+          lecturaRemota: LecturaRemota.noConfirmada,
           mensaje: 'No se pudo sincronizar',
         );
       }
@@ -240,5 +308,19 @@ class SyncManager {
     } finally {
       _enCurso = false;
     }
+  }
+
+  /// Lectura remota que deja un intento de sincronización.
+  ///
+  /// Solo una subida con escrituras confirmadas prueba que el servidor tiene
+  /// la copia; una ejecución vacía no toca la nube y no se atribuye.
+  static LecturaRemota _lecturaTrasSincronizar(
+    LecturaRemota anterior,
+    ResultadoSincronizacion resultado,
+  ) {
+    if (resultado.exito) {
+      return resultado.huboEscrituras ? LecturaRemota.confirmada : anterior;
+    }
+    return resultado.omitido ? anterior : LecturaRemota.noConfirmada;
   }
 }
