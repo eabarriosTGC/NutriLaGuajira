@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/app_services.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
+import 'package:nutrilaguajira/main.dart';
 import 'package:nutrilaguajira/screens/configuracion_screen.dart';
 import 'package:nutrilaguajira/services/firebase_auth_service.dart';
 import 'package:nutrilaguajira/services/preferencias_app.dart';
@@ -82,6 +83,53 @@ void main() {
 
     expect(interruptor(tester).value, isTrue);
     expect(find.text('Modo alto contraste'), findsOneWidget);
+  });
+
+  testWidgets('cambiar el tema conserva la ruta y restaura el valor guardado', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final anterior = AppServices.preferencias;
+    final prefs = await PreferenciasApp.cargar();
+    AppServices.preferencias = prefs;
+    addTearDown(() {
+      AppServices.preferencias = anterior;
+      prefs.cerrar();
+    });
+
+    const app = NutriLaGuajiraApp(home: Scaffold(body: Text('Inicio')));
+    await tester.pumpWidget(app);
+    final navegador = tester.state<NavigatorState>(find.byType(Navigator));
+    navegador.push(
+      MaterialPageRoute<void>(builder: (_) => const ConfiguracionScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    for (final activo in [true, false, true]) {
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(tester.takeException(), isNull);
+      final contexto = tester.element(find.byType(SwitchListTile));
+      expect(ModalRoute.of(contexto)!.isCurrent, isTrue);
+      expect(Navigator.of(contexto), same(navegador));
+      expect(interruptor(tester).value, activo);
+      expect(Theme.of(contexto).scaffoldBackgroundColor == Colors.white, activo);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    final restauradas = PreferenciasApp();
+    addTearDown(restauradas.cerrar);
+    AppServices.preferencias = restauradas;
+    await tester.pumpWidget(app);
+    await restauradas.cargarAlmacen();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      Theme.of(tester.element(find.text('Inicio'))).scaffoldBackgroundColor,
+      Colors.white,
+    );
   });
 
   testWidgets('la pantalla explica el modo y muestra la vista previa', (

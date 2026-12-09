@@ -38,10 +38,19 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
       MaterialPageRoute<Nino>(builder: (_) => const NinoFormScreen()),
     );
     if (nino == null || !mounted) return;
-    await _irAEvaluacion(nino);
+    await _irAEvaluacion(nino, primeraVisita: true);
   }
 
-  Future<void> _irAEvaluacion(Nino nino) async {
+  Future<void> _irAEvaluacion(Nino nino, {bool primeraVisita = false}) async {
+    if (!primeraVisita) {
+      final guardada = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => EvaluacionFormScreen(nino: nino, volverAFicha: true),
+        ),
+      );
+      if (mounted && guardada == true) await _irAFicha(nino);
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => EvaluacionFormScreen(nino: nino)),
     );

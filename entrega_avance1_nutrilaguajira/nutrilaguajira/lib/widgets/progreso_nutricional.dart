@@ -30,7 +30,7 @@ const double zCorteAmarilloVerde = -1.0;
 /// Una diferencia de hasta 0,05 Z se considera "Estable". Justificación: 0,05 Z
 /// es el orden de magnitud del error de medición en campo (100 g de peso o
 /// ~0,4 cm de talla en el rango de 6 a 59 meses), y el motor clasifica con el Z
-/// redondeado a 2 decimales. Afirmar "Mejorando" o "En riesgo" por debajo de ese
+/// redondeado a 2 decimales. Afirmar "Z P/T subió" o "Z P/T bajó" por debajo de ese
 /// umbral sería leer ruido de medición como tendencia clínica.
 const double toleranciaTendencia = 0.05;
 
@@ -61,13 +61,13 @@ double posicionEnBarra(double z) {
 /// Tendencia del Z P/T entre la última evaluación y la anterior (S2.4, S2.5).
 enum TendenciaProgreso {
   /// El Z P/T subió por encima de [toleranciaTendencia].
-  mejorando('Mejorando', '↗', Semaforo.verde),
+  mejorando('Z P/T subió', '↗', grisTendencia),
 
   /// La diferencia está dentro de [toleranciaTendencia].
-  estable('Estable', '→', grisTendencia),
+  estable('Z P/T estable', '→', grisTendencia),
 
   /// El Z P/T bajó por debajo de [toleranciaTendencia].
-  enRiesgo('En riesgo', '↘', Semaforo.rojo);
+  enRiesgo('Z P/T bajó', '↘', grisTendencia);
 
   const TendenciaProgreso(this.etiqueta, this.flecha, this.color);
 
@@ -258,6 +258,7 @@ class _BarraProgreso extends StatelessWidget {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(999),
                     child: const Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         // Los flex reproducen el eje: rojo de -4 a -2 (2/5),
                         // amarillo de -2 a -1 (1/5) y verde de -1 a +1 (2/5).

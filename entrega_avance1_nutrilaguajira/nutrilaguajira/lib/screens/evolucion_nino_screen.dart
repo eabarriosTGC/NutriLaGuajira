@@ -9,6 +9,7 @@ import '../data/models/evaluacion.dart';
 import '../data/models/nino.dart';
 import '../data/repositorio.dart';
 import '../theme/semaforo.dart';
+import '../services/fechas.dart';
 import '../widgets/componentes.dart';
 
 /// Gráfico de evolución del niño con curvas de referencia (módulo 1, S1.2-S1.6).
@@ -202,6 +203,18 @@ class _ContenidoEvolucionState extends State<_ContenidoEvolucion> {
           const SizedBox(height: 12),
         ],
         _TarjetaGrafico(grafico: grafico, indicador: _indicador),
+        ExpansionTile(
+          title: const Text('Ver mediciones por fecha'),
+          children: [
+            for (final visita in datos.evaluaciones)
+              ListTile(
+                title: Text(Fechas.conHora(visita.fecha.toLocal())),
+                subtitle: Text(
+                  '${visita.edadMeses} meses · ${visita.pesoKg} kg · ${visita.tallaCm} cm\n${visita.clasificacion}',
+                ),
+              ),
+          ],
+        ),
         const SizedBox(height: 12),
         Text(
           _indicador.tieneCurvas
@@ -419,6 +432,11 @@ class _TarjetaGrafico extends StatelessWidget {
     final serie = tocado.barIndex < etiquetas.length
         ? etiquetas[tocado.barIndex]
         : 'Serie';
+    if (tocado.barIndex == etiquetas.length - 1) {
+      final visita = grafico.puntos[tocado.spotIndex].visita;
+      return '${Fechas.conHora(visita.fecha.toLocal())} · ${visita.clasificacion}\n'
+          '${visita.edadMeses} meses · ${visita.pesoKg} kg · ${visita.tallaCm} cm';
+    }
     switch (indicador) {
       case _Indicador.tallaEdad:
         return '$serie · ${_meses(tocado.x)} · ${_decimal(tocado.y)} cm';
@@ -455,8 +473,9 @@ class _TarjetaGrafico extends StatelessWidget {
   /// Serie del niño: línea neutra y puntos con el color de su semáforo (S1.6).
   LineChartBarData _serieNino(List<_PuntoNino> puntos) => LineChartBarData(
     spots: [for (final punto in puntos) FlSpot(punto.x, punto.y)],
-    color: _colorNino,
-    barWidth: 2,
+    color: indicador == _Indicador.pesoTalla ? Colors.transparent : _colorNino,
+    // En Peso/Talla el eje X es talla; unir por talla sugeriría un orden temporal.
+    barWidth: indicador == _Indicador.pesoTalla ? 0 : 2,
     isStrokeCapRound: true,
     dotData: FlDotData(
       show: true,
@@ -464,7 +483,7 @@ class _TarjetaGrafico extends StatelessWidget {
         final punto = puntos[indice];
         return FlDotCirclePainter(
           radius: 6,
-          color: Semaforo.fondoDesdeClave(punto.color),
+          color: Semaforo.fondoDesdeClave(punto.visita.color),
           strokeWidth: 2,
           strokeColor: Colors.white,
         );
@@ -533,13 +552,13 @@ class _DatosEvolucion {
 
 /// Un tamizaje ubicado en los ejes del indicador activo.
 class _PuntoNino {
-  const _PuntoNino({required this.x, required this.y, required this.color});
+  const _PuntoNino({required this.x, required this.y, required this.visita});
 
   final double x;
   final double y;
 
-  /// Clave del semáforo ('rojo' | 'amarillo' | 'verde') de esa evaluación.
-  final String color;
+  /// Visita original para identificar el punto después de ordenar el eje X.
+  final Evaluacion visita;
 }
 
 /// Puntos del niño, curvas y escalas calculadas con margen (S1.3).
@@ -578,7 +597,7 @@ class _DatosGrafico {
           y: indicador == _Indicador.tallaEdad
               ? evaluacion.tallaCm
               : evaluacion.pesoKg,
-          color: evaluacion.color,
+          visita: evaluacion,
         ),
     ]..sort((a, b) => a.x.compareTo(b.x));
 
