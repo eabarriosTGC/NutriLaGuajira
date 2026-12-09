@@ -8,7 +8,10 @@ Rama base: `integracion/v12-remisiones-jornada` (esquema local **v12**, 298 prue
 - **S1** — Con una cuenta Firebase y cero fichas locales, el Home ofrece recuperar el historial con la etiqueta exacta «Recuperar mis fichas de otro teléfono». Hoy la recuperación existe en `ConfiguracionScreen` (`configuracion_screen.dart:64`, clave `abrir-recuperar-historial`) y en Mi jornada (`jornada_screen.dart:114`), pero ningún punto de entrada está en la pantalla donde aterriza el promotor.
 - **S2** — «Todo sincronizado» y «Nunca se subió desde esta cuenta» no pueden aparecer juntas. Hoy sí co-existen: `EstadoSync(enLinea: true, pendientes: 0, fichasHeredadas: 0, ultimaSubidaConfirmada: null)` produce el título `Todo sincronizado` (`tarjeta_estado_sync.dart:67`) y la fila `Nunca se subió desde esta cuenta` (`:114`). Ese estado deja al promotor sin saber si existe una copia remota.
 - **S3** — La app distingue tres hechos y los muestra como tres estados distintos: **cero pendientes locales**, **lectura confirmada del servidor** y **sin conexión**. Hoy el recuadro no puede distinguirlos porque no recibe ninguna señal de lectura remota: `desdeServidor` existe solo en `ResultadoRecuperacionHistorial` (`recuperacion_historial_service.dart:120-141`) y nunca llega a `EstadoSync` (`sync_manager.dart:14-31`).
-- **S4** — Criterio de aceptación con dos teléfonos: Ana sube dos visitas en el primero y las recupera en el segundo desde el inicio, sin volver a escribirlas.
+- **S4** — Prueba decisiva, con la **misma cuenta de Ana en dos instalaciones independientes**: registrar dos visitas sin señal en A, reconectar y confirmar la subida, recuperarlas en B y repetir la descarga. Resultado esperado en B: **un niño, dos visitas y cero duplicados**. Después, cerrar B y volver a abrirlo sin señal para comprobar que ambas visitas siguen disponibles.
+- **S6** — Las tres puertas de recuperación (Inicio, Configuración y Mi jornada) publican el mismo resultado. Al volver al panel, el promotor ve «2 visitas recuperadas en este teléfono» sin importar por cuál entró.
+- **S7** — Una consulta vacía **confirmada por el servidor** se distingue de un intento que **falló por falta de red**. Hoy ambas pueden terminar en el mismo estado visible.
+- **S8** — Si la cuenta cambia mientras termina una descarga, el panel conserva el estado de la cuenta nueva. Si Luis inicia sesión mientras termina la descarga de Ana, el panel de Luis no muestra ni el mensaje ni la lectura de Ana.
 - **S5** — El estado «sin conexión» refleja un fallo real de red. Hoy los caminos de fallo de red en `sync_manager.dart:200-207` nunca ponen `enLinea` en `false`, así que un intento fallido puede seguir mostrando el estado en línea.
 
 ## Tasks
@@ -20,6 +23,9 @@ Rama base: `integracion/v12-remisiones-jornada` (esquema local **v12**, 298 prue
 | T3 | S2, S3 | worker: `tarjeta_estado_sync.dart` | pendiente |
 | T4 | S2, S3 | worker: pruebas que fijan la combinación anterior | pendiente |
 | T5 | S4 | inline + emuladores: recorrido de dos teléfonos | pendiente |
+| T6 | S6, S7 | worker: publicar el resultado desde la pantalla de recuperación | pendiente |
+| T7 | S8 | worker: guardia de cuenta en mensaje y lectura | pendiente |
+| T8 | S6 | worker: retirar `_RecuperacionObservada` del inicio | pendiente |
 
 Pruebas que fijan deliberadamente el comportamiento a cambiar y deben reabrirse:
 `test/tarjeta_estado_sync_test.dart:95` («sin sincronización registrada lo dice explícitamente») y
@@ -68,3 +74,24 @@ aserciones de `Todo sincronizado` en `tarjeta_estado_sync_test.dart:76` y `home_
 2. **S3 se cumple por la vía del inicio, no por todas.** La recuperación abierta desde Configuración o Mi jornada no publica la lectura, porque esas pantallas quedaron fuera de la superficie autorizada de esta tarea. Queda `sinLectura`.
 3. **Copy nuevo por validar** con el usuario y con el equipo académico: «Lectura del servidor confirmada», «El servidor no confirmó la última lectura» y «Sin pendientes de tu cuenta» son texto propuesto, no acordado.
 4. **S4 sigue sin ejecutar.** El criterio de aceptación de dos teléfonos (Ana sube dos visitas en el primero y las recupera en el segundo) no se corrió: requiere emuladores con las cuentas Ana y Luis. Nada de esta entrega afirma que ese recorrido funcione en dispositivo.
+
+**L9 — requisito nuevo del usuario, literal (unificación de las tres entradas):**
+
+> El siguiente cambio que haría es unificar las tres entradas de recuperación. Si Ana recupera dos visitas desde Inicio, Configuración o Mi jornada, al volver al panel debería ver el mismo resultado: «2 visitas recuperadas en este teléfono». Si el servidor confirma una consulta vacía, debe distinguirse de un intento que falló por falta de red. Y si Luis inicia sesión mientras termina la descarga de Ana, su panel debe conservar el estado de Luis.
+>
+> La prueba decisiva para el profesor es usar la misma cuenta de Ana en dos instalaciones independientes: registrar dos visitas sin señal en A, reconectar y confirmar la subida, recuperarlas en B y repetir la descarga. El resultado esperado en B es un niño, dos visitas y cero duplicados. Después, cerrar B y volver a abrirlo sin señal para comprobar que ambas visitas siguen disponibles. Esa corrida sigue pendiente. La persistencia de la fecha de recuperación y la validación de los textos con Uniguajira pueden avanzar por separado.
+
+**L10 — decisión de arquitectura para S6.** El límite conocido n.º 2 de L8 (S3 solo por la vía del inicio) se cierra publicando el resultado en un **único punto de paso**: `RecuperarHistorialScreen`, por donde entran las tres puertas. Eso además permite retirar `_RecuperacionObservada` del inicio, que existía solo para esquivar ese problema, y elimina la segunda instancia del servicio. Publicar desde cada pantalla de origen habría triplicado la lógica y dejado el mismo hueco para la próxima puerta que se agregue.
+
+**L11 — publicación.** La rama `integracion/v12-remisiones-jornada` quedó publicada en `origin` en el commit `be64fd6`, que es exactamente el verificado con 313/313. `main` quedó intacta. El merge a `main` sigue sin ejecutarse.
+
+**L12 — T6-T8 implementados y verificados (2026-12-06).**
+
+- *S6:* la publicación vive en `RecuperarHistorialScreen` como único punto de paso. `mensajeRecuperacion(resultado)` produce «2 visitas recuperadas en este teléfono» y maneja singular, el caso de fichas sin visitas nuevas y el prefijo «Recuperación parcial: ».
+- *S7:* el orden es conteos → fallo no confirmado → vacío confirmado. Lectura confirmada sin registros dice «El servidor respondió y no hay registros nuevos para esta cuenta»; un intento no confirmado dice «No se confirmó la lectura del servidor: revisa la conexión y reintenta.»
+- *S8:* `registrarLecturaRemota` acepta `mensaje` y lo aplica **después** de `if (autorUid != _autorUid) return;`, así que la misma guardia protege lectura y mensaje. La pantalla además no publica si `Sesion.uid` cambió durante la descarga.
+- *T8:* se retiró `_RecuperacionObservada` junto con `_abrirRecuperacion` y `_registrarLecturaRecuperada`. Queda **una sola** instancia del servicio (`app_services.dart:77`); verificado por grep.
+- *Verificación:* `flutter analyze` limpio · `dart format` código 0 · `flutter test` **331/331** (base 313, +18, ninguna prueba eliminada). El primer corte se verificó aislado con stash: 38/38.
+- *Límite de la prueba de puertas:* las pruebas de Configuración y Mi jornada **no pueden inyectar dobles** a través de esas pantallas, así que cada una verifica en dos partes —que la puerta empuja `RecuperarHistorialScreen` sin cablear nada propio, y que esa pantalla publica el literal exacto con dobles—. La composición completa puerta→pantalla→panel solo se cubre de punta a punta en la puerta del inicio. **No es una prueba de punta a punta para las tres puertas.**
+- *Copy propuesto, pendiente de Uniguajira:* «1 visita recuperada en este teléfono», «N fichas recuperadas en este teléfono», «El servidor respondió y no hay registros nuevos para esta cuenta», «No se confirmó la lectura del servidor: revisa la conexión y reintenta.», «Recuperación parcial: ».
+- *Limitación nueva:* `EstadoSync.mensaje` es un único campo y no se persiste; una sincronización posterior lo reemplaza por `resultado.detalle`.
