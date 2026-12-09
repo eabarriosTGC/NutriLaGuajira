@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -93,6 +94,212 @@ class _AlmacenIncierto implements AlmacenNube {
   }
 }
 
+/// Proyecto del emulador. **Debe** coincidir con el proyecto del APK: en
+/// Android la app por defecto la crea `google-services.json` y
+/// `Firebase.initializeApp(options: …)` con el nombre `[DEFAULT]` reutiliza esa
+/// app (ignora las opciones). Si el emulador y el APK usan proyectos distintos,
+/// el emulador los sirve como dos namespaces separados: el directorio sembrado
+/// cae en uno y las reglas del otro ven `receptores/{uid}` inexistente. Por eso
+/// el proyecto se lee de la app ya inicializada, nunca se escribe a mano.
+String get _proyectoEmulador => Firebase.apps.isEmpty
+    ? 'demo-nutrilaguajira'
+    : Firebase.app().options.projectId;
+
+/// Ruta REST del documento en el emulador de Firestore.
+Uri _uriDocumentoEmulador(String ruta) => Uri(
+  scheme: 'http',
+  host: _hostEmulador,
+  port: _puertoFirestore,
+  path: '/v1/projects/$_proyectoEmulador/databases/(default)/documents/$ruta',
+);
+
+/// Forma `fields` de la API REST de Firestore para un valor simple.
+Map<String, Object?> _campoEmulador(Object? valor) {
+  if (valor is bool) return <String, Object?>{'booleanValue': valor};
+  if (valor is int) return <String, Object?>{'integerValue': '$valor'};
+  if (valor is num) return <String, Object?>{'doubleValue': valor};
+  return <String, Object?>{'stringValue': '$valor'};
+}
+
+/// Petición directa al emulador con `Authorization: Bearer owner`, que el
+/// emulador acepta sin evaluar `firestore.rules` (entorno de confianza).
+Future<(int, String)> _peticionEmulador(
+  String metodo,
+  String ruta, {
+  Map<String, Object?>? cuerpo,
+}) async {
+  final cliente = HttpClient();
+  try {
+    final uri = _uriDocumentoEmulador(ruta);
+    final peticion = metodo == 'PATCH'
+        ? await cliente.patchUrl(uri)
+        : await cliente.getUrl(uri);
+    peticion.headers.set(HttpHeaders.authorizationHeader, 'Bearer owner');
+    if (cuerpo != null) {
+      peticion.headers.contentType = ContentType(
+        'application',
+        'json',
+        charset: 'utf-8',
+      );
+      // `write()` codifica con latin1 y el directorio ficticio usa guiones
+      // largos («—»): se envían bytes UTF-8 explícitos.
+      peticion.add(utf8.encode(jsonEncode(cuerpo)));
+    }
+    final respuesta = await peticion.close();
+    return (respuesta.statusCode, await utf8.decoder.bind(respuesta).join());
+  } finally {
+    cliente.close(force: true);
+  }
+}
+
+/// Siembra un documento del directorio con bypass de owner (S1.2). Es la
+/// misma forma que `tool/sembrar_directorio_emulador.dart`, que corre en el
+/// host; aquí corre en el dispositivo, así que no se invoca el script.
+///
+/// La escritura se confirma leyendo el documento de vuelta, sin esperas
+/// arbitrarias.
+Future<void> _sembrarDocumentoEmulador(
+  String ruta,
+  Map<String, Object?> campos,
+) async {
+  final camposRest = campos.map(
+    (clave, valor) => MapEntry(clave, _campoEmulador(valor)),
+  );
+  final (estado, cuerpo) = await _peticionEmulador(
+    'PATCH',
+    ruta,
+    cuerpo: <String, Object?>{'fields': camposRest},
+  );
+  if (estado != HttpStatus.ok) {
+    throw StateError('El sembrado de $ruta falló ($estado): $cuerpo');
+  }
+
+  final esperado = camposRest.map(
+    (clave, valor) => MapEntry(clave, jsonEncode(valor)),
+  );
+  for (var intento = 1; intento <= 5; intento++) {
+    final (estadoLectura, cuerpoLectura) = await _peticionEmulador('GET', ruta);
+    if (estadoLectura == HttpStatus.ok) {
+      final documento = jsonDecode(cuerpoLectura) as Map<String, Object?>;
+      final leidos = documento['fields'];
+      if (leidos is Map &&
+          esperado.entries.every(
+            (entrada) => jsonEncode(leidos[entrada.key]) == entrada.value,
+          )) {
+        return;
+      }
+    } else if (estadoLectura != HttpStatus.notFound) {
+      throw StateError(
+        'No se pudo leer $ruta al sembrar ($estadoLectura): $cuerpoLectura',
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  throw StateError('El sembrado de $ruta no se pudo confirmar por lectura.');
+}
+
+/// Lee los campos de un documento del emulador con bypass de owner. Devuelve
+/// `null` cuando el documento no existe. A diferencia de una lectura con el
+/// SDK autenticado, no depende de `firestore.rules`: sirve para comprobar que
+/// una escritura rechazada **no** dejó documento en el servidor.
+Future<Map<String, Object?>?> _leerCamposEmulador(String ruta) async {
+  final (estado, cuerpo) = await _peticionEmulador('GET', ruta);
+  if (estado == HttpStatus.notFound) return null;
+  if (estado != HttpStatus.ok) {
+    throw StateError('No se pudo leer $ruta ($estado): $cuerpo');
+  }
+  final documento = jsonDecode(cuerpo) as Map<String, Object?>;
+  return documento['fields'] as Map<String, Object?>?;
+}
+
+Future<bool> _existeDocumentoEmulador(String ruta) async =>
+    await _leerCamposEmulador(ruta) != null;
+
+/// Valor booleano de un campo leído con [_leerCamposEmulador].
+bool? _booleanoEmulador(Map<String, Object?>? campos, String clave) {
+  final valor = campos?[clave];
+  return valor is Map ? valor['booleanValue'] as bool? : null;
+}
+
+/// Escribe un receptor del directorio con la misma forma que
+/// `tool/sembrar_directorio_emulador.dart` (S1.2). [activo] en `false` es la
+/// baja del receptor: deja de recibir remisiones nuevas sin borrar el
+/// documento ni las remisiones anteriores (S4.1).
+Future<void> _sembrarReceptorEmulador(
+  String uid, {
+  required String nombre,
+  required String institucion,
+  String municipio = 'Uribia',
+  String cargo = 'Médico',
+  bool activo = true,
+}) async {
+  await _sembrarDocumentoEmulador('receptores/$uid', <String, Object?>{
+    'nombre': nombre,
+    'institucion': institucion,
+    'municipio': municipio,
+    'cargo': cargo,
+    'activo': activo,
+    'actualizadoEn': DateTime.now().toUtc().toIso8601String(),
+  });
+}
+
+/// Directorio ficticio mínimo (S1.2, S1.4): la allowlist de administración y
+/// un receptor habilitado con nombre, institución, municipio y cargo.
+Future<void> _sembrarDirectorioEmulador({
+  required String adminUid,
+  required String receptorUid,
+}) async {
+  await _sembrarDocumentoEmulador(
+    'directorio_admin/$adminUid',
+    <String, Object?>{'activo': true},
+  );
+  await _sembrarReceptorEmulador(
+    receptorUid,
+    nombre: 'Luis Ipuana',
+    institucion: 'IPS Uribia — ficticia',
+  );
+}
+
+/// Documento de remisión que cumple el contrato de creación de
+/// `firestore.rules` (S2.2): claves obligatorias presentes, ni una clave de
+/// más y sin acuse anticipado. Los casos negativos parten de aquí y cambian
+/// solo lo que la regla correspondiente debe rechazar.
+Map<String, Object?> _datosRemisionValidos({
+  required String uuid,
+  required String evaluacionUuid,
+  required String ninoUuid,
+  required String emisorUid,
+  required String receptorUid,
+}) => <String, Object?>{
+  'uuid': uuid,
+  'evaluacionUuid': evaluacionUuid,
+  'ninoUuid': ninoUuid,
+  'emisorUid': emisorUid,
+  'receptorUid': receptorUid,
+  'emisorNombre': 'Ana Remitente',
+  'receptorNombre': 'Luis Ipuana',
+  'estado': 'PENDIENTE',
+  'creadaEn': DateTime.utc(2026, 12, 1, 10).toIso8601String(),
+  'actualizadaEn': DateTime.utc(2026, 12, 1, 10).toIso8601String(),
+  'ninoNombre': 'Ana Remitente',
+  'comunidad': 'Ranchería Real',
+  'fechaEvaluacion': DateTime.utc(2026, 12, 1, 9).toIso8601String(),
+};
+
+/// Espera que el servidor real rechace la operación por reglas.
+Future<void> _esperarPermisoDenegado(Future<void> Function() operacion) async {
+  await expectLater(
+    operacion(),
+    throwsA(
+      isA<FirebaseException>().having(
+        (error) => error.code,
+        'code',
+        'permission-denied',
+      ),
+    ),
+  );
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -110,12 +317,17 @@ void main() {
   Future<void> prepararFirebase() async {
     if (firebaseListo) return;
     final base = DefaultFirebaseOptions.android;
+    // En Android la app por defecto ya existe (la crea `google-services.json`)
+    // y `Firebase.initializeApp` con el nombre `[DEFAULT]` la reutiliza: el
+    // proyecto efectivo es el de `firebase_options.dart`, el mismo que usa el
+    // emulador configurado por `tool/ejecutar_integracion_firebase.sh`. Se
+    // pasan esos valores (y no otros) para que no haya dos namespaces.
     await Firebase.initializeApp(
       options: FirebaseOptions(
         apiKey: base.apiKey,
         appId: base.appId,
         messagingSenderId: base.messagingSenderId,
-        projectId: 'demo-nutrilaguajira',
+        projectId: base.projectId,
         storageBucket: base.storageBucket,
       ),
     );
@@ -657,10 +869,26 @@ void main() {
     final rutaAna = p.join(directorio, 'rem_ana_$sufijo.db');
     final rutaLuis = p.join(directorio, 'rem_luis_$sufijo.db');
 
-    // Luis se habilita como receptor desde su propia cuenta.
+    // S1.5: el directorio es administrado. Una cuenta ordinaria ya no puede
+    // habilitarse a sí misma escribiendo su propio documento.
     final luisUid = await entrar(luisEmail);
     final almacenLuis = FirestoreAlmacenRemisiones(auth: auth);
-    await almacenLuis.registrarReceptor(uid: luisUid, nombre: 'Luis Ficticio');
+    await expectLater(
+      FirebaseFirestore.instance.collection('receptores').doc(luisUid).set(
+        <String, Object?>{
+          'nombre': 'Luis Ficticio',
+          'institucion': 'Auto-habilitada — no permitida',
+          'activo': true,
+        },
+      ),
+      throwsA(
+        isA<FirebaseException>().having(
+          (error) => error.code,
+          'code',
+          'permission-denied',
+        ),
+      ),
+    );
     await auth.cerrarSesion();
 
     // Ana crea ficha/evaluación y las sube.
@@ -671,6 +899,12 @@ void main() {
     repo = Repositorio();
     await repo.contarNinos();
     anaUid = await entrar(anaEmail);
+
+    // S1.1/S1.2: el directorio llega sembrado desde el entorno de confianza
+    // (bypass de owner), no desde una cuenta de la app. Ana solo actúa como
+    // UID de referencia para la allowlist del emulador.
+    await _sembrarDirectorioEmulador(adminUid: anaUid, receptorUid: luisUid);
+
     final idNino = await repo.insertarNino(
       Nino(
         nombres: 'Ana',
@@ -780,7 +1014,6 @@ void main() {
       uuid: remisionUuid,
       receptorUid: luisUid,
       receptorNombre: 'Luis Ficticio',
-      momento: DateTime(2026, 12, 1, 12),
     );
     expect(remotaRepetida.confirmadaEn, primeraFecha);
     expect(await repo.remisionesRecibidas(luisUid), hasLength(1));
@@ -884,4 +1117,483 @@ void main() {
       if (archivo.existsSync()) await archivo.delete();
     }
   }, timeout: const Timeout(Duration(minutes: 10)));
+
+  // S5.1 contra reglas reales: receptor autorizado, cuenta sin habilitar, baja
+  // entre captura y subida (receptor inactivo), evaluación pendiente de subir,
+  // contrato de creación, acuse con fecha de servidor, tercera cuenta,
+  // destinatario inmutable, baja = no borrar y baja que conserva el acceso.
+  testWidgets(
+    'Remisión real: contrato del servidor, acuse sellado y alcance de la baja',
+    (tester) async {
+      await prepararFirebase();
+      await auth.cerrarSesion();
+
+      final sufijo = DateTime.now().microsecondsSinceEpoch;
+      final anaEmail = 'regla-ana.$sufijo@test.local';
+      final luisEmail = 'regla-luis.$sufijo@test.local';
+      final bajaEmail = 'regla-baja.$sufijo@test.local';
+      final terceroEmail = 'regla-tercero.$sufijo@test.local';
+      for (final email in <String>[
+        anaEmail,
+        luisEmail,
+        bajaEmail,
+        terceroEmail,
+      ]) {
+        await crearCuenta(email);
+      }
+
+      final directorio = await getDatabasesPath();
+      rutaDb = p.join(directorio, 'rem_reglas_$sufijo.db');
+      DbNutriLaGuajira.instance.configurarParaPruebas(
+        ruta: rutaDb,
+        omitirSemilla: true,
+      );
+      repo = Repositorio();
+      await repo.contarNinos();
+
+      // Cuatro cuentas: Ana remite, Luis está habilitado, Beatriz estaba
+      // habilitada y luego recibe la baja, y la tercera cuenta no está
+      // habilitada (documento con `activo: false`).
+      anaUid = await entrar(anaEmail);
+      await auth.cerrarSesion();
+      final uidLuis = await entrar(luisEmail);
+      await auth.cerrarSesion();
+      final uidBaja = await entrar(bajaEmail);
+      await auth.cerrarSesion();
+      final uidTercero = await entrar(terceroEmail);
+      await auth.cerrarSesion();
+      await entrar(anaEmail);
+
+      // S1.2: el directorio se siembra desde el entorno de confianza.
+      await _sembrarDirectorioEmulador(adminUid: anaUid, receptorUid: uidLuis);
+      await _sembrarReceptorEmulador(
+        uidBaja,
+        nombre: 'Beatriz Ficticia',
+        institucion: 'IPS Maicao — ficticia',
+      );
+      await _sembrarReceptorEmulador(
+        uidTercero,
+        nombre: 'Tercera Cuenta',
+        institucion: 'Sin habilitar — ficticia',
+        activo: false,
+      );
+
+      final idNino = await repo.insertarNino(
+        Nino(
+          nombres: 'Ana',
+          apellidos: 'Remitente',
+          documento: 'REGLA-ANA-$sufijo',
+          fechaNacimiento: DateTime(2024, 9, 15),
+          sexo: 'F',
+          tutor: 'Tutora Real',
+          comunidad: 'Ranchería Real',
+        ),
+      );
+      final nino = (await repo.ninoPorId(idNino))!;
+      final evaluacion = await crearEvaluacion(
+        nino,
+        clasificacion: 'ROJO',
+        color: 'rojo',
+        edema: true,
+        fecha: DateTime(2026, 12, 1, 9),
+      );
+      final subida = await FirestoreStrategy(
+        repo: repo,
+        almacen: FirestoreAlmacen(auth: auth),
+        conectividad: _RedFalsa(),
+        ahora: () => DateTime(2026, 12, 1, 9, 30),
+      ).sincronizar(forzar: true, autorUid: anaUid);
+      expect(subida.exito, isTrue);
+
+      final firestore = FirebaseFirestore.instance;
+      final servicioAna = RemisionService(
+        repo: repo,
+        almacen: FirestoreAlmacenRemisiones(auth: auth),
+        ahora: () => DateTime(2026, 12, 1, 10),
+      );
+      Future<void> comoAna() async {
+        await auth.cerrarSesion();
+        await entrar(anaEmail);
+      }
+
+      // 1) Receptor habilitado: el `create` lo aceptan las reglas reales.
+      final creada = await servicioAna.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: ReceptorHabilitado(
+          uid: uidLuis,
+          nombre: 'Luis Ipuana',
+          institucion: 'IPS Uribia — ficticia',
+        ),
+        emisorUid: anaUid,
+        emisorNombre: 'Ana Remitente',
+      );
+      expect(creada.enviadas, 1, reason: creada.detalle);
+      expect(creada.rechazadas, 0, reason: creada.detalle);
+      final remisionUuid = creada.remision!.uuid;
+      final remisionLuis = await firestore
+          .doc('remisiones/$remisionUuid')
+          .get(const GetOptions(source: Source.server));
+      expect(remisionLuis.exists, isTrue);
+      expect(remisionLuis.data()?['estado'], 'PENDIENTE');
+      expect(remisionLuis.data()?['emisorUid'], anaUid);
+      expect(remisionLuis.data()?['receptorUid'], uidLuis);
+      expect(
+        remisionLuis.data()?.containsKey('confirmadaEn'),
+        isFalse,
+        reason: 'Una remisión nueva no puede traer un acuse anticipado.',
+      );
+
+      // S2.4: la evaluación que solo está en SQLite se publica antes que la
+      // remisión, y el servidor acepta entonces la remisión.
+      final soloLocal = await crearEvaluacion(
+        nino,
+        clasificacion: 'AMARILLO',
+        color: 'amarillo',
+        edema: false,
+        fecha: DateTime(2026, 12, 1, 10, 30),
+      );
+      expect(
+        (await repo.evaluacionPorUuid(soloLocal.uuid!))!.sincronizado,
+        isFalse,
+      );
+      final coordinada = await servicioAna.crearRemision(
+        evaluacion: soloLocal,
+        nino: nino,
+        receptor: ReceptorHabilitado(uid: uidLuis, nombre: 'Luis Ipuana'),
+        emisorUid: anaUid,
+        emisorNombre: 'Ana Remitente',
+      );
+      expect(coordinada.enviadas, 1, reason: coordinada.detalle);
+      expect(
+        await _existeDocumentoEmulador(
+          'promotores/$anaUid/evaluaciones/${soloLocal.uuid}',
+        ),
+        isTrue,
+        reason: 'La evaluación debía subirse antes de publicar la remisión.',
+      );
+      expect(
+        await _existeDocumentoEmulador(
+          'remisiones/${coordinada.remision!.uuid}',
+        ),
+        isTrue,
+      );
+
+      /// Intenta un `create` que las reglas deben rechazar y comprueba con
+      /// bypass de owner que el servidor no guardó nada.
+      Future<void> intentarCreateDenegado(
+        String etiqueta,
+        Map<String, Object?> Function(String uuid) armar,
+      ) async {
+        final uuid = 'rem-denegada-$etiqueta-$sufijo';
+        await _esperarPermisoDenegado(
+          () => firestore.doc('remisiones/$uuid').set(armar(uuid)),
+        );
+        expect(
+          await _existeDocumentoEmulador('remisiones/$uuid'),
+          isFalse,
+          reason: 'Caso $etiqueta: la regla rechazó pero el documento existe.',
+        );
+      }
+
+      Map<String, Object?> datos(
+        String uuid, {
+        String? receptorUid,
+        String? evaluacionUuid,
+        String? ninoUuid,
+      }) => _datosRemisionValidos(
+        uuid: uuid,
+        evaluacionUuid: evaluacionUuid ?? evaluacion.uuid!,
+        ninoUuid: ninoUuid ?? nino.uuid!,
+        emisorUid: anaUid,
+        receptorUid: receptorUid ?? uidLuis,
+      );
+
+      // 2) Cuenta sin documento en `receptores/`.
+      await intentarCreateDenegado(
+        'sin-habilitar',
+        (uuid) => datos(uuid, receptorUid: 'sin-receptor-$sufijo'),
+      );
+
+      // 3) Receptor dado de baja (`activo: false`).
+      await intentarCreateDenegado(
+        'receptor-inactivo',
+        (uuid) => datos(uuid, receptorUid: uidTercero),
+      );
+
+      // 4) Evaluación que no está en la carpeta del emisor y `ninoUuid` de
+      // otro niño.
+      await intentarCreateDenegado(
+        'evaluacion-inexistente',
+        (uuid) => datos(uuid, evaluacionUuid: 'eval-inexistente-$sufijo'),
+      );
+      await intentarCreateDenegado(
+        'nino-ajeno',
+        (uuid) => datos(uuid, ninoUuid: 'nino-ajeno-$sufijo'),
+      );
+
+      // 5) Contrato de creación: sin acuse anticipado, sin claves extra y con
+      // las obligatorias.
+      await intentarCreateDenegado(
+        'acuse-anticipado',
+        (uuid) => <String, Object?>{
+          ...datos(uuid),
+          'confirmadaEn': DateTime.utc(2026, 12, 1, 10).toIso8601String(),
+        },
+      );
+      await intentarCreateDenegado(
+        'confirmada-por',
+        (uuid) => <String, Object?>{...datos(uuid), 'confirmadaPor': uidLuis},
+      );
+      await intentarCreateDenegado(
+        'clave-extra',
+        (uuid) => <String, Object?>{
+          ...datos(uuid),
+          'campoExtra': 'no permitido',
+        },
+      );
+      await intentarCreateDenegado(
+        'sin-clave-obligatoria',
+        (uuid) => datos(uuid)..remove('comunidad'),
+      );
+      await intentarCreateDenegado(
+        'uuid-distinto',
+        (uuid) => datos(uuid)..['uuid'] = 'rem-otro-$sufijo',
+      );
+      await intentarCreateDenegado(
+        'estado-inicial',
+        (uuid) => datos(uuid)..['estado'] = 'RECIBIDA',
+      );
+
+      // S3.3 con reglas reales: remitir a una cuenta sin habilitar se guarda
+      // como rechazo definitivo local y el servidor nunca ve el documento.
+      final haciaInactivo = await servicioAna.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: ReceptorHabilitado(
+          uid: uidTercero,
+          nombre: 'Tercera Cuenta',
+          institucion: 'Sin habilitar — ficticia',
+        ),
+        emisorUid: anaUid,
+        emisorNombre: 'Ana Remitente',
+      );
+      expect(haciaInactivo.rechazadas, 1, reason: haciaInactivo.detalle);
+      expect(haciaInactivo.remision!.rechazada, isTrue);
+      expect(haciaInactivo.remision!.rechazoMotivo, isNotNull);
+      expect(
+        await _existeDocumentoEmulador(
+          'remisiones/${haciaInactivo.remision!.uuid}',
+        ),
+        isFalse,
+      );
+      expect(await repo.remisionesPendientesEnvio(anaUid), isEmpty);
+
+      // 6) Acuse: una fecha puesta por el cliente se rechaza; el sello del
+      // servidor se acepta y es la fecha que se guarda.
+      await auth.cerrarSesion();
+      await entrar(luisEmail);
+      final firestoreLuis = FirebaseFirestore.instance;
+      await _esperarPermisoDenegado(
+        () => firestoreLuis.doc('remisiones/$remisionUuid').update(
+          <String, Object?>{
+            'estado': 'RECIBIDA',
+            'confirmadaPor': uidLuis,
+            'confirmadaPorNombre': 'Luis Ipuana',
+            'confirmadaEn': DateTime.utc(2026, 12, 1, 12).toIso8601String(),
+            'actualizadaEn': DateTime.utc(2026, 12, 1, 12).toIso8601String(),
+          },
+        ),
+      );
+      final siguePendiente = await firestoreLuis
+          .doc('remisiones/$remisionUuid')
+          .get(const GetOptions(source: Source.server));
+      expect(siguePendiente.data()?['estado'], 'PENDIENTE');
+      expect(siguePendiente.data()?.containsKey('confirmadaEn'), isFalse);
+
+      await firestoreLuis.doc('remisiones/$remisionUuid').update(
+        <String, Object?>{
+          'estado': 'RECIBIDA',
+          'confirmadaPor': uidLuis,
+          'confirmadaPorNombre': 'Luis Ipuana',
+          'confirmadaEn': FieldValue.serverTimestamp(),
+          'actualizadaEn': FieldValue.serverTimestamp(),
+        },
+      );
+      final acuse = await firestoreLuis
+          .doc('remisiones/$remisionUuid')
+          .get(const GetOptions(source: Source.server));
+      final fechaServidor = (acuse.data()!['confirmadaEn'] as Timestamp)
+          .toDate();
+      expect(acuse.data()?['estado'], 'RECIBIDA');
+      expect(
+        fechaServidor.difference(DateTime.now()).inSeconds.abs(),
+        lessThan(300),
+        reason: 'La fecha del acuse debe ser la del servidor.',
+      );
+
+      // 8) Destinatario inmutable y 9) baja = no borrar, visto primero por el
+      // receptor y después por la emisora (la tercera cuenta se comprueba al
+      // final, cuando ya no hace falta cambiar de sesión otra vez).
+      await _esperarPermisoDenegado(
+        () => firestoreLuis.doc('remisiones/$remisionUuid').update(
+          <String, Object?>{'receptorUid': uidTercero},
+        ),
+      );
+      await _esperarPermisoDenegado(
+        () => firestoreLuis.doc('remisiones/$remisionUuid').delete(),
+      );
+
+      await comoAna();
+      final firestoreAna = FirebaseFirestore.instance;
+      await _esperarPermisoDenegado(
+        () => firestoreAna.doc('remisiones/$remisionUuid').update(
+          <String, Object?>{'receptorUid': uidBaja},
+        ),
+      );
+      await _esperarPermisoDenegado(
+        () => firestoreAna.doc('remisiones/$remisionUuid').delete(),
+      );
+
+      // 7) Tercera cuenta: no lee, no confirma, no borra y no se habilita.
+      await auth.cerrarSesion();
+      expect(await entrar(terceroEmail), uidTercero);
+      final firestoreTercero = FirebaseFirestore.instance;
+      await _esperarPermisoDenegado(
+        () => firestoreTercero.doc('remisiones/$remisionUuid').get(),
+      );
+      await _esperarPermisoDenegado(
+        () => firestoreTercero
+            .doc('remisiones/$remisionUuid')
+            .get(const GetOptions(source: Source.server)),
+      );
+      expect(
+        await FirestoreAlmacenRemisiones(auth: auth).leerAsignadas(uidTercero),
+        isEmpty,
+      );
+      await _esperarPermisoDenegado(
+        () => firestoreTercero.doc('remisiones/$remisionUuid').update(
+          <String, Object?>{
+            'estado': 'RECIBIDA',
+            'confirmadaPor': uidTercero,
+            'confirmadaEn': FieldValue.serverTimestamp(),
+            'actualizadaEn': FieldValue.serverTimestamp(),
+          },
+        ),
+      );
+      await _esperarPermisoDenegado(
+        () => firestoreTercero.doc('remisiones/$remisionUuid').delete(),
+      );
+      await _esperarPermisoDenegado(
+        () => firestoreTercero.collection('receptores').doc(uidTercero).set(
+          <String, Object?>{
+            'nombre': 'Tercera Cuenta',
+            'institucion': 'Auto-habilitada — no permitida',
+            'activo': true,
+          },
+        ),
+      );
+      expect(
+        _booleanoEmulador(
+          await _leerCamposEmulador('receptores/$uidTercero'),
+          'activo',
+        ),
+        isFalse,
+        reason: 'La tercera cuenta no puede darse de alta sola.',
+      );
+      expect(
+        await _existeDocumentoEmulador('remisiones/$remisionUuid'),
+        isTrue,
+        reason: 'La baja nunca borra la remisión.',
+      );
+
+      // 10) Baja conserva el acceso: Beatriz recibe una remisión mientras
+      // está habilitada, después se da de baja y aun así lee su bandeja y
+      // acusa con fecha del servidor.
+      await comoAna();
+      final servicioAna2 = RemisionService(
+        repo: repo,
+        almacen: FirestoreAlmacenRemisiones(auth: auth),
+        ahora: () => DateTime(2026, 12, 1, 11),
+      );
+      final paraBaja = await servicioAna2.crearRemision(
+        evaluacion: evaluacion,
+        nino: nino,
+        receptor: ReceptorHabilitado(
+          uid: uidBaja,
+          nombre: 'Beatriz Ficticia',
+          institucion: 'IPS Maicao — ficticia',
+        ),
+        emisorUid: anaUid,
+        emisorNombre: 'Ana Remitente',
+      );
+      expect(paraBaja.enviadas, 1, reason: paraBaja.detalle);
+      final uuidBaja = paraBaja.remision!.uuid;
+
+      await _sembrarReceptorEmulador(
+        uidBaja,
+        nombre: 'Beatriz Ficticia',
+        institucion: 'IPS Maicao — ficticia',
+        activo: false,
+      );
+      final receptoresTrasBaja = await servicioAna2.listarReceptores();
+      expect(receptoresTrasBaja.map((r) => r.uid), contains(uidLuis));
+      expect(
+        receptoresTrasBaja.map((r) => r.uid),
+        isNot(contains(uidBaja)),
+        reason: 'Un receptor dado de baja ya no se ofrece para remitir.',
+      );
+
+      await auth.cerrarSesion();
+      expect(await entrar(bajaEmail), uidBaja);
+      final servicioBaja = RemisionService(
+        repo: repo,
+        almacen: FirestoreAlmacenRemisiones(auth: auth),
+        ahora: () => DateTime(2026, 12, 2, 8),
+      );
+      final bandeja = await servicioBaja.actualizarBandeja(uidBaja);
+      expect(bandeja.exito, isTrue, reason: bandeja.detalle);
+      expect(bandeja.actualizadas, 1, reason: bandeja.detalle);
+      final recibidaLocal = (await repo.remisionesRecibidas(uidBaja)).single;
+      expect(recibidaLocal.uuid, uuidBaja);
+      expect(recibidaLocal.recibida, isFalse);
+
+      final acuseBaja = await servicioBaja.confirmarRecibida(
+        remision: recibidaLocal,
+        receptorUid: uidBaja,
+        receptorNombre: 'Beatriz Ficticia',
+      );
+      expect(acuseBaja.confirmadas, 1, reason: acuseBaja.detalle);
+      final fechaAcuseBaja = acuseBaja.remision!.confirmadaEn!;
+      expect(
+        fechaAcuseBaja.difference(DateTime.now()).inSeconds.abs(),
+        lessThan(300),
+        reason: 'El acuse del receptor dado de baja lo sella el servidor.',
+      );
+
+      await comoAna();
+      final servicioAna3 = RemisionService(
+        repo: repo,
+        almacen: FirestoreAlmacenRemisiones(auth: auth),
+        ahora: () => DateTime(2026, 12, 2, 9),
+      );
+      final actualizacion = await servicioAna3.actualizarEmitidas(anaUid);
+      expect(actualizacion.exito, isTrue, reason: actualizacion.detalle);
+      final enAna = (await repo.remisionPorUuid(uuidBaja))!;
+      expect(enAna.recibida, isTrue);
+      expect(enAna.confirmadaPor, uidBaja);
+      expect(enAna.confirmadaPorNombre, 'Beatriz Ficticia');
+      expect(
+        enAna.confirmadaEn!.difference(fechaAcuseBaja).inSeconds,
+        0,
+        reason: 'La emisora ve la fecha del servidor, no la estimación local.',
+      );
+
+      await auth.cerrarSesion();
+      await DbNutriLaGuajira.instance.cerrar();
+      final archivo = File(rutaDb);
+      if (archivo.existsSync()) await archivo.delete();
+    },
+    timeout: const Timeout(Duration(minutes: 12)),
+  );
 }

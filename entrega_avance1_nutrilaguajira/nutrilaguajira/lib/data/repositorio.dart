@@ -517,12 +517,15 @@ class Repositorio {
   /// Evaluaciones de [autorUid] pendientes, con el nombre/comunidad y el
   /// `uuid` del infante (necesarios para escribir el documento remoto y la
   /// alerta crítica). Exige que la evaluación y su infante compartan autor.
+  ///
+  /// [uuid] limita la consulta a una sola evaluación: es la variante dirigida
+  /// que `RemisionService` usa para coordinarla antes de publicar la remisión.
   Future<List<Evaluacion>> evaluacionesPendientes({
     required String autorUid,
+    String? uuid,
   }) async {
     final base = await _base;
-    final filas = await base.rawQuery(
-      '''
+    final filas = await base.rawQuery('''
       SELECT e.*,
              n.nombres || ' ' || n.apellidos AS nino_nombre,
              n.comunidad AS comunidad,
@@ -532,10 +535,9 @@ class Repositorio {
       WHERE e.sincronizado = 0
         AND e.autor_uid = ?
         AND n.autor_uid = ?
+        ${uuid == null ? '' : 'AND e.uuid = ?'}
       ORDER BY e.fecha ASC, e.id ASC
-    ''',
-      [autorUid, autorUid],
-    );
+    ''', uuid == null ? [autorUid, autorUid] : [autorUid, autorUid, uuid]);
     return filas.map(Evaluacion.fromMap).toList();
   }
 
@@ -989,15 +991,67 @@ class Repositorio {
     return filas.map(Remision.fromMap).toList();
   }
 
+  /// Cola de envío del emisor: borradores locales que el servidor todavía no
+  /// confirmó. Excluye las `RECHAZADA` (S3.3): un rechazo definitivo no se
+  /// reintenta solo; sale de la cola únicamente con
+  /// [reabrirRemisionRechazada].
   Future<List<Remision>> remisionesPendientesEnvio(String emisorUid) async {
     final base = await _base;
     final filas = await base.query(
       DbNutriLaGuajira.tablaRemisiones,
-      where: 'emisor_uid = ? AND sincronizada = 0',
-      whereArgs: [emisorUid],
+      where: 'emisor_uid = ? AND sincronizada = 0 AND estado != ?',
+      whereArgs: [emisorUid, EstadoRemision.rechazada.clave],
       orderBy: 'creada_en ASC',
     );
     return filas.map(Remision.fromMap).toList();
+  }
+
+  /// Marca [uuid] como `RECHAZADA` **solo localmente** (S3.2/S3.3).
+  ///
+  /// El servidor nunca aceptó la remisión, así que no hay documento remoto que
+  /// actualizar: se conserva el borrador con [motivo] para que la emisora elija
+  /// otro receptor. No cambia `uuid`, `receptor_uid` ni la instantánea. Una
+  /// remisión ya `RECIBIDA` no se degrada a rechazada.
+  Future<Remision> marcarRemisionRechazada({
+    required String uuid,
+    required String motivo,
+    required DateTime momento,
+  }) async {
+    final local = await remisionPorUuid(uuid);
+    if (local == null) {
+      throw StateError('La remisión no existe en este dispositivo.');
+    }
+    if (local.estado == EstadoRemision.recibida) return local;
+    final rechazada = local.copyWith(
+      estado: EstadoRemision.rechazada,
+      rechazoMotivo: motivo,
+      sincronizada: false,
+      actualizadaEn: momento,
+    );
+    await actualizarRemision(rechazada);
+    return rechazada;
+  }
+
+  /// Devuelve una remisión `RECHAZADA` a la cola de envío: limpia el motivo y
+  /// vuelve a `pendiente` (reintento **manual**, S3.3). Es el único camino de
+  /// salida del rechazo para el mismo destinatario.
+  Future<Remision> reabrirRemisionRechazada({
+    required String uuid,
+    required DateTime momento,
+  }) async {
+    final local = await remisionPorUuid(uuid);
+    if (local == null) {
+      throw StateError('La remisión no existe en este dispositivo.');
+    }
+    if (local.estado != EstadoRemision.rechazada) return local;
+    final pendiente = local.copyWith(
+      estado: EstadoRemision.pendiente,
+      limpiarRechazoMotivo: true,
+      sincronizada: false,
+      actualizadaEn: momento,
+    );
+    await actualizarRemision(pendiente);
+    return pendiente;
   }
 
   Future<List<Remision>> remisionesPendientesConfirmacion(
@@ -1018,7 +1072,19 @@ class Repositorio {
   /// Si el remoto sigue PENDIENTE pero el local ya está RECIBIDA (acuse
   /// offline), se conserva el local. Si ambos están RECIBIDOS, se conserva la
   /// primera fecha de confirmación.
-  Future<Remision> aplicarRemisionRemota(Remision remota) async {
+  ///
+  /// Si el local estaba `RECHAZADA` y el servidor tiene el documento, el
+  /// servidor lo aceptó: se adopta su estado y se limpia el motivo local
+  /// (S3.4).
+  ///
+  /// [fechaServidorAutoritativa] se usa cuando la remisión viene de un acuse
+  /// que el propio servidor acaba de sellar (`request.time`): su fecha manda
+  /// sobre la estimación local del teléfono, que solo sirve como referencia
+  /// hasta que hay red (S2.3).
+  Future<Remision> aplicarRemisionRemota(
+    Remision remota, {
+    bool fechaServidorAutoritativa = false,
+  }) async {
     final local = await remisionPorUuid(remota.uuid);
     if (local == null) {
       final insertada = remota.copyWith(sincronizada: true);
@@ -1033,11 +1099,17 @@ class Repositorio {
     var sincronizada = local.sincronizada;
 
     if (remota.estado == EstadoRemision.recibida) {
-      if (local.estado == EstadoRemision.pendiente) {
+      if (local.estado != EstadoRemision.recibida) {
         estado = EstadoRemision.recibida;
         confirmadaEn = remota.confirmadaEn;
         confirmadaPor = remota.confirmadaPor;
         confirmadaPorNombre = remota.confirmadaPorNombre;
+      } else if (fechaServidorAutoritativa && remota.confirmadaEn != null) {
+        // El servidor ya selló el acuse: su fecha reemplaza la estimación que
+        // guardó este teléfono mientras estaba sin red.
+        confirmadaEn = remota.confirmadaEn;
+        confirmadaPor = remota.confirmadaPor ?? confirmadaPor;
+        confirmadaPorNombre = remota.confirmadaPorNombre ?? confirmadaPorNombre;
       } else {
         final remotaFecha = remota.confirmadaEn;
         if (confirmadaEn == null ||
@@ -1049,8 +1121,10 @@ class Repositorio {
         }
       }
       sincronizada = true;
-    } else if (local.estado == EstadoRemision.pendiente) {
-      // Ambos pendientes: el remoto es la versión confirmada por el servidor.
+    } else if (local.estado != EstadoRemision.recibida) {
+      // El servidor tiene el documento y sigue pendiente: es la versión
+      // confirmada por el servidor aunque localmente fuera un rechazo.
+      estado = remota.estado;
       sincronizada = true;
     }
 
@@ -1062,12 +1136,19 @@ class Repositorio {
       confirmadaPorNombre: confirmadaPorNombre,
       sincronizada: sincronizada,
       actualizadaEn: remota.actualizadaEn ?? local.actualizadaEn,
+      limpiarRechazoMotivo: estado != EstadoRemision.rechazada,
     );
     await actualizarRemision(fusionada);
     return fusionada;
   }
 
   /// Confirma localmente la recepción. No cambia una confirmación previa.
+  ///
+  /// [momento] es una **estimación** del reloj del teléfono para poder mostrar
+  /// el acuse sin red. La fecha definitiva la sella el servidor
+  /// (`request.time` vía `FieldValue.serverTimestamp()`); cuando el acuse se
+  /// publica, [aplicarRemisionRemota] reemplaza esta estimación con
+  /// `fechaServidorAutoritativa`.
   Future<Remision> confirmarRemisionLocal({
     required String uuid,
     required String receptorUid,

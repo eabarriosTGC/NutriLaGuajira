@@ -8,6 +8,7 @@ import 'package:nutrilaguajira/data/models/curva_referencia.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
 import 'package:nutrilaguajira/data/models/referencia_edad.dart';
 import 'package:nutrilaguajira/data/models/referencia_who.dart';
+import 'package:nutrilaguajira/data/models/remision.dart';
 import 'package:nutrilaguajira/data/repositorio.dart';
 import 'package:nutrilaguajira/services/referencias_edad_loader.dart';
 import 'package:nutrilaguajira/services/referencias_loader.dart';
@@ -432,4 +433,304 @@ void main() {
     expect(curvas.first.indice, 'peso_edad');
     expect(curvas.first.sexo, 'M');
   });
+
+  test(
+    'migra v10 -> v11 agregando el directorio sin tocar las remisiones',
+    () async {
+      final ruta = '${temporal.path}/nutrilaguajira_v10.db';
+
+      // 1) Base v10: receptor habilitado con el esquema antiguo (sin
+      // institución/cargo/municipio) y una remisión ya existente.
+      final dbV10 = await databaseFactory.openDatabase(
+        ruta,
+        options: OpenDatabaseOptions(
+          version: 10,
+          onCreate: (db, version) async {
+            await db.execute('''
+            CREATE TABLE receptores_habilitados (
+              uid TEXT PRIMARY KEY,
+              nombre TEXT NOT NULL,
+              activo INTEGER NOT NULL DEFAULT 1,
+              actualizado_en TEXT NOT NULL
+            )
+          ''');
+            await db.execute('''
+            CREATE TABLE remisiones (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              uuid TEXT NOT NULL UNIQUE,
+              evaluacion_uuid TEXT NOT NULL,
+              nino_uuid TEXT NOT NULL,
+              emisor_uid TEXT NOT NULL,
+              receptor_uid TEXT NOT NULL,
+              emisor_nombre TEXT,
+              receptor_nombre TEXT,
+              estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+              creada_en TEXT NOT NULL,
+              confirmada_en TEXT,
+              confirmada_por TEXT,
+              confirmada_por_nombre TEXT,
+              sincronizada INTEGER NOT NULL DEFAULT 0,
+              actualizada_en TEXT,
+              nino_nombre TEXT NOT NULL,
+              comunidad TEXT NOT NULL,
+              fecha_evaluacion TEXT NOT NULL,
+              edad_meses INTEGER,
+              peso_kg REAL,
+              talla_cm REAL,
+              muac_cm REAL,
+              edema INTEGER,
+              clasificacion TEXT,
+              color TEXT,
+              observacion TEXT,
+              lat REAL,
+              lng REAL,
+              origen TEXT
+            )
+          ''');
+
+            await db.insert('receptores_habilitados', {
+              'uid': 'uid-luis',
+              'nombre': 'Luis Ipuana',
+              'activo': 1,
+              'actualizado_en': DateTime(2026, 12, 1).toIso8601String(),
+            });
+            await db.insert('remisiones', {
+              'uuid': 'rem-mig-v10',
+              'evaluacion_uuid': 'eval-mig-v10',
+              'nino_uuid': 'nino-mig-v10',
+              'emisor_uid': 'uid-ana',
+              'receptor_uid': 'uid-luis',
+              'emisor_nombre': 'Ana',
+              'receptor_nombre': 'Luis',
+              'estado': 'PENDIENTE',
+              'creada_en': DateTime(2026, 12, 1, 9).toIso8601String(),
+              'sincronizada': 0,
+              'nino_nombre': 'Niño Pre V11',
+              'comunidad': 'Ranchería Pre V11',
+              'fecha_evaluacion': DateTime(2026, 11, 30).toIso8601String(),
+              'clasificacion': 'ROJO',
+              'color': 'rojo',
+              'observacion': 'pre-v11',
+            });
+          },
+        ),
+      );
+      await dbV10.close();
+
+      // 2) Abrir con la versión actual: agrega las columnas del directorio.
+      DbNutriLaGuajira.instance.configurarParaPruebas(
+        ruta: ruta,
+        referencias: const [],
+        referenciasEdad: const [],
+        omitirSemilla: true,
+      );
+      final repo = Repositorio(autorActual: 'uid-ana');
+      final base = await DbNutriLaGuajira.instance.bd;
+
+      expect(await base.getVersion(), DbNutriLaGuajira.versionEsquema);
+      final columnas = (await base.rawQuery(
+        'PRAGMA table_info(receptores_habilitados)',
+      )).map((fila) => fila['name'] as String).toSet();
+      expect(
+        columnas,
+        containsAll(<String>['institucion', 'cargo', 'municipio']),
+      );
+
+      // El receptor preexistente se conserva con institución vacía.
+      final receptores = await repo.listarReceptores();
+      expect(receptores, hasLength(1));
+      expect(receptores.single.uid, 'uid-luis');
+      expect(receptores.single.nombre, 'Luis Ipuana');
+      expect(receptores.single.institucion, isEmpty);
+      expect(receptores.single.cargo, isNull);
+      expect(receptores.single.municipio, isNull);
+      expect(receptores.single.etiquetaSecundaria, isEmpty);
+
+      // La remisión preexistente sigue intacta (S5.3).
+      final emitidas = await repo.remisionesEmitidas('uid-ana');
+      expect(emitidas, hasLength(1));
+      final remision = emitidas.single;
+      expect(remision.uuid, 'rem-mig-v10');
+      expect(remision.ninoNombre, 'Niño Pre V11');
+      expect(remision.observacion, 'pre-v11');
+      expect(remision.clasificacion, 'ROJO');
+      expect(remision.estado, EstadoRemision.pendiente);
+      expect(remision.recibida, isFalse);
+    },
+  );
+
+  test(
+    'migra v11 -> v12 agregando rechazo_motivo sin perder la remisión',
+    () async {
+      final ruta = '${temporal.path}/nutrilaguajira_v11.db';
+
+      // 1) Base v11 **completa** de la entrega anterior: el directorio ya tiene
+      // institución y hay remisiones de los dos estados del servidor, una de
+      // ellas con su acuse, más un borrador pendiente de envío. La columna
+      // local del rechazo (`rechazo_motivo`) todavía no existe.
+      final dbV11 = await databaseFactory.openDatabase(
+        ruta,
+        options: OpenDatabaseOptions(
+          version: 11,
+          onCreate: (db, version) async {
+            await db.execute('''
+            CREATE TABLE receptores_habilitados (
+              uid TEXT PRIMARY KEY,
+              nombre TEXT NOT NULL,
+              activo INTEGER NOT NULL DEFAULT 1,
+              actualizado_en TEXT NOT NULL,
+              institucion TEXT NOT NULL DEFAULT '',
+              cargo TEXT,
+              municipio TEXT
+            )
+          ''');
+            await db.execute('''
+            CREATE TABLE remisiones (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              uuid TEXT NOT NULL UNIQUE,
+              evaluacion_uuid TEXT NOT NULL,
+              nino_uuid TEXT NOT NULL,
+              emisor_uid TEXT NOT NULL,
+              receptor_uid TEXT NOT NULL,
+              emisor_nombre TEXT,
+              receptor_nombre TEXT,
+              estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+              creada_en TEXT NOT NULL,
+              confirmada_en TEXT,
+              confirmada_por TEXT,
+              confirmada_por_nombre TEXT,
+              sincronizada INTEGER NOT NULL DEFAULT 0,
+              actualizada_en TEXT,
+              nino_nombre TEXT NOT NULL,
+              comunidad TEXT NOT NULL,
+              fecha_evaluacion TEXT NOT NULL,
+              edad_meses INTEGER,
+              peso_kg REAL,
+              talla_cm REAL,
+              muac_cm REAL,
+              edema INTEGER,
+              clasificacion TEXT,
+              color TEXT,
+              observacion TEXT,
+              lat REAL,
+              lng REAL,
+              origen TEXT
+            )
+          ''');
+
+            await db.insert('receptores_habilitados', {
+              'uid': 'uid-luis',
+              'nombre': 'Luis Ipuana',
+              'activo': 1,
+              'actualizado_en': DateTime(2026, 12, 1).toIso8601String(),
+              'institucion': 'IPS Uribia — ficticia',
+              'cargo': 'Médico',
+              'municipio': 'Uribia',
+            });
+            await db.insert('remisiones', {
+              'uuid': 'rem-mig-v11',
+              'evaluacion_uuid': 'eval-mig-v11',
+              'nino_uuid': 'nino-mig-v11',
+              'emisor_uid': 'uid-ana',
+              'receptor_uid': 'uid-luis',
+              'emisor_nombre': 'Ana',
+              'receptor_nombre': 'Luis',
+              'estado': 'PENDIENTE',
+              'creada_en': DateTime(2026, 12, 1, 9).toIso8601String(),
+              'sincronizada': 0,
+              'nino_nombre': 'Niño Pre V12',
+              'comunidad': 'Ranchería Pre V12',
+              'fecha_evaluacion': DateTime(2026, 11, 30).toIso8601String(),
+              'clasificacion': 'ROJO',
+              'color': 'rojo',
+              'observacion': 'pre-v12',
+            });
+            // Remisión ya acusada antes de actualizar la app: su fecha y su
+            // identidad de acuse no pueden perderse en la migración.
+            await db.insert('remisiones', {
+              'uuid': 'rem-mig-v11-recibida',
+              'evaluacion_uuid': 'eval-mig-v11-2',
+              'nino_uuid': 'nino-mig-v11',
+              'emisor_uid': 'uid-ana',
+              'receptor_uid': 'uid-luis',
+              'emisor_nombre': 'Ana',
+              'receptor_nombre': 'Luis',
+              'estado': 'RECIBIDA',
+              'creada_en': DateTime(2026, 11, 20, 9).toIso8601String(),
+              'confirmada_en': DateTime(2026, 11, 20, 10).toIso8601String(),
+              'confirmada_por': 'uid-luis',
+              'confirmada_por_nombre': 'Luis Ipuana',
+              'sincronizada': 1,
+              'nino_nombre': 'Niño Pre V12',
+              'comunidad': 'Ranchería Pre V12',
+              'fecha_evaluacion': DateTime(2026, 11, 20, 9).toIso8601String(),
+              'clasificacion': 'AMARILLO',
+              'color': 'amarillo',
+            });
+          },
+        ),
+      );
+      await dbV11.close();
+
+      // 2) Abrir con la versión actual: agrega `rechazo_motivo`.
+      DbNutriLaGuajira.instance.configurarParaPruebas(
+        ruta: ruta,
+        referencias: const [],
+        referenciasEdad: const [],
+        omitirSemilla: true,
+      );
+      final repo = Repositorio(autorActual: 'uid-ana');
+      final base = await DbNutriLaGuajira.instance.bd;
+
+      expect(await base.getVersion(), DbNutriLaGuajira.versionEsquema);
+      expect(DbNutriLaGuajira.versionEsquema, 12);
+      final columnas = (await base.rawQuery('PRAGMA table_info(remisiones)'))
+          .map((fila) => fila['name'] as String)
+          .toSet();
+      expect(columnas, contains('rechazo_motivo'));
+
+      // Las dos filas existentes se conservan; el motivo de rechazo queda nulo
+      // y el acuse sobrevive intacto (S5.3).
+      final emitidas = await repo.remisionesEmitidas('uid-ana');
+      expect(emitidas, hasLength(2));
+      final porUuid = <String, Remision>{
+        for (final remision in emitidas) remision.uuid: remision,
+      };
+      final pendiente = porUuid['rem-mig-v11']!;
+      expect(pendiente.ninoNombre, 'Niño Pre V12');
+      expect(pendiente.estado, EstadoRemision.pendiente);
+      expect(pendiente.rechazoMotivo, isNull);
+      expect(pendiente.sincronizada, isFalse);
+
+      final recibida = porUuid['rem-mig-v11-recibida']!;
+      expect(recibida.estado, EstadoRemision.recibida);
+      expect(recibida.recibida, isTrue);
+      expect(recibida.confirmadaPor, 'uid-luis');
+      expect(recibida.confirmadaPorNombre, 'Luis Ipuana');
+      expect(recibida.confirmadaEn, DateTime(2026, 11, 20, 10));
+      expect(recibida.clasificacion, 'AMARILLO');
+      expect(recibida.rechazoMotivo, isNull);
+
+      // El borrador sigue en la cola de envío y el acuse no, porque ya estaba
+      // confirmado en el servidor.
+      final enCola = await repo.remisionesPendientesEnvio('uid-ana');
+      expect(enCola, hasLength(1));
+      expect(enCola.single.uuid, 'rem-mig-v11');
+      final bandejaLuis = await repo.remisionesRecibidas('uid-luis');
+      expect(bandejaLuis, hasLength(2));
+      final bandejaAcusada = bandejaLuis.firstWhere(
+        (remision) => remision.uuid == 'rem-mig-v11-recibida',
+      );
+      expect(bandejaAcusada.recibida, isTrue);
+      expect(bandejaAcusada.confirmadaEn, DateTime(2026, 11, 20, 10));
+
+      // El directorio v11 se conserva con institución, municipio y cargo.
+      final receptores = await repo.listarReceptores();
+      expect(receptores, hasLength(1));
+      expect(receptores.single.uid, 'uid-luis');
+      expect(receptores.single.institucion, 'IPS Uribia — ficticia');
+      expect(receptores.single.municipio, 'Uribia');
+      expect(receptores.single.cargo, 'Médico');
+    },
+  );
 }

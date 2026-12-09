@@ -21,6 +21,33 @@ service cloud.firestore {
       return autenticado() && request.auth.uid == uid;
     }
 
+    // Autoridad del directorio del piloto: documento allowlist
+    // `directorio_admin/{uid}` con `{activo: true}`. Se siembra desde un
+    // entorno de confianza (fixtures del emulador con bypass de owner), no
+    // desde la app. Ninguna cuenta ordinaria puede escribirlo.
+    function esAdminDirectorio() {
+      return autenticado()
+             && exists(/databases/$(database)/documents/directorio_admin/$(request.auth.uid))
+             && get(/databases/$(database)/documents/directorio_admin/$(request.auth.uid)).data.activo == true;
+    }
+
+    // S2.1: el destinatario de una remisión debe existir en el directorio del
+    // servidor y estar activo. La caché del teléfono no concede habilitación.
+    function receptorHabilitado(uid) {
+      return exists(/databases/$(database)/documents/receptores/$(uid))
+             && get(/databases/$(database)/documents/receptores/$(uid)).data.activo == true;
+    }
+
+    // S2.2: la evaluación remitida viaja a
+    // `promotores/{emisorUid}/evaluaciones/{evaluacionUuid}` y guarda el
+    // `ninoUuid` del infante al que pertenece. La remisión solo se acepta si
+    // ese documento existe, es del emisor y apunta al mismo niño.
+    function evaluacionDelEmisor(emisorUid, evaluacionUuid, ninoUuid) {
+      return exists(/databases/$(database)/documents/promotores/$(emisorUid)/evaluaciones/$(evaluacionUuid))
+             && get(/databases/$(database)/documents/promotores/$(emisorUid)/evaluaciones/$(evaluacionUuid)).data.autorUid == emisorUid
+             && get(/databases/$(database)/documents/promotores/$(emisorUid)/evaluaciones/$(evaluacionUuid)).data.ninoUuid == ninoUuid;
+    }
+
     // Caso 4: cada promotor solo puede leer y escribir dentro de su carpeta.
     // La ruta incluye el UID, así que extraer el APK no da acceso a otros.
     match /promotores/{uid}/{document=**} {
@@ -39,15 +66,18 @@ service cloud.firestore {
                             && resource.data.promotorUid == request.auth.uid;
     }
 
-    // Receptores mínimos habilitados. Cada cuenta se habilita a sí misma; el
-    // resto de usuarios autenticados solo puede leer nombre/estado para elegir
-    // un destinatario. No es un directorio institucional completo.
+    // Directorio administrado de receptores: lo mantiene el equipo del piloto
+    // y reemplaza la auto-habilitación. Cualquier cuenta autenticada puede
+    // leerlo para elegir un destinatario, pero solo un administrador del
+    // directorio crea, modifica o da de baja un receptor. Así una cuenta
+    // ordinaria no puede concederse habilitación ni cambiar su institución.
     match /receptores/{uid} {
       allow read: if autenticado();
-      allow create, update: if autenticado()
-                            && request.auth.uid == uid
-                            && request.resource.data.activo == true;
-      allow delete: if false;
+      allow create, update: if esAdminDirectorio()
+                            && request.resource.data.nombre is string
+                            && request.resource.data.institucion is string
+                            && request.resource.data.institucion.size() > 0;
+      allow delete: if esAdminDirectorio();
     }
 
     // Remisión de una evaluación concreta. Ana (emisora) crea y lee su
@@ -58,19 +88,79 @@ service cloud.firestore {
                   && (resource.data.emisorUid == request.auth.uid
                       || resource.data.receptorUid == request.auth.uid);
 
+      // S2.1: quien recibe debe estar habilitado en el directorio del
+      // servidor. La comprobación es de servidor: la caché local del teléfono
+      // no puede conceder habilitación.
+      // S2.2: la evaluación remitida debe existir en la carpeta privada del
+      // emisor y apuntar al mismo niño que la remisión. Sin ella la remisión
+      // no se publica (`crearRemision` la sube primero).
       allow create: if autenticado()
                     && request.resource.data.emisorUid == request.auth.uid
                     && request.resource.data.receptorUid is string
                     && request.resource.data.receptorUid != request.auth.uid
+                    && request.resource.data.uuid is string
+                    && request.resource.data.uuid == remisionId
                     && request.resource.data.evaluacionUuid is string
                     && request.resource.data.ninoUuid is string
-                    && request.resource.data.estado == 'PENDIENTE';
+                    && request.resource.data.estado == 'PENDIENTE'
+                    && receptorHabilitado(request.resource.data.receptorUid)
+                    && evaluacionDelEmisor(
+                         request.auth.uid,
+                         request.resource.data.evaluacionUuid,
+                         request.resource.data.ninoUuid)
+                    // Contrato exacto de `Remision.toFirestore()`: ni una clave
+                    // más. Las opcionales se omiten cuando son nulas.
+                    && request.resource.data.keys().hasOnly([
+                         'uuid',
+                         'evaluacionUuid',
+                         'ninoUuid',
+                         'emisorUid',
+                         'receptorUid',
+                         'emisorNombre',
+                         'receptorNombre',
+                         'estado',
+                         'creadaEn',
+                         'actualizadaEn',
+                         'ninoNombre',
+                         'comunidad',
+                         'fechaEvaluacion',
+                         'edadMeses',
+                         'pesoKg',
+                         'tallaCm',
+                         'muacCm',
+                         'edema',
+                         'clasificacion',
+                         'color',
+                         'observacion',
+                         'lat',
+                         'lng',
+                         'origen'
+                       ])
+                    && request.resource.data.keys().hasAll([
+                         'uuid',
+                         'evaluacionUuid',
+                         'ninoUuid',
+                         'emisorUid',
+                         'receptorUid',
+                         'estado',
+                         'creadaEn',
+                         'actualizadaEn',
+                         'ninoNombre',
+                         'comunidad',
+                         'fechaEvaluacion'
+                       ])
+                    // Ausencia de acuse anticipado: la fecha y la identidad
+                    // del acuse solo las escribe el receptor al confirmar.
+                    && !('confirmadaEn' in request.resource.data)
+                    && !('confirmadaPor' in request.resource.data)
+                    && !('confirmadaPorNombre' in request.resource.data);
 
       allow update: if autenticado() && (
         // La emisora solo puede refrescar una remisión que siga pendiente y
         // sin cambiar identidad, vínculo ni estado. Nunca puede borrar un acuse.
         (resource.data.emisorUid == request.auth.uid
          && resource.data.estado == 'PENDIENTE'
+         && request.resource.data.uuid == resource.data.uuid
          && request.resource.data.emisorUid == resource.data.emisorUid
          && request.resource.data.receptorUid == resource.data.receptorUid
          && request.resource.data.evaluacionUuid == resource.data.evaluacionUuid
@@ -80,10 +170,15 @@ service cloud.firestore {
               .hasOnly(['actualizadaEn']))
         ||
         // Solo el receptor asignado confirma; únicamente cambia el acuse.
+        // S2.3: la fecha la resuelve el servidor (`request.time`), que es lo
+        // que escribe `FieldValue.serverTimestamp()`. Un cliente no puede
+        // inventar la fecha de recepción.
         (resource.data.receptorUid == request.auth.uid
          && resource.data.estado == 'PENDIENTE'
          && request.resource.data.estado == 'RECIBIDA'
          && request.resource.data.confirmadaPor == request.auth.uid
+         && request.resource.data.confirmadaEn == request.time
+         && request.resource.data.uuid == resource.data.uuid
          && request.resource.data.emisorUid == resource.data.emisorUid
          && request.resource.data.receptorUid == resource.data.receptorUid
          && request.resource.data.evaluacionUuid == resource.data.evaluacionUuid
