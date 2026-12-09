@@ -117,7 +117,9 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
       await tester.pumpWidget(
-        MaterialApp(home: NinoDetalleScreen(nino: conRemision, repo: repo)),
+        MaterialApp(
+          home: NinoDetalleScreen(nino: conRemision, repo: repo),
+        ),
       );
       await tester.pumpAndSettle();
       expect(repo.consultasNino, 1);
@@ -137,7 +139,7 @@ void main() {
   );
 
   testWidgets(
-      'nueva medición abre campos vacíos y cancelar conserva la ficha',
+    'nueva medición abre campos vacíos y cancelar conserva la ficha',
     (tester) async {
       final repo = _RepoFichaFalso(
         evaluaciones: [_evaluacion(1), _evaluacion(2)],

@@ -268,7 +268,11 @@ void main() {
       final r = await repo.resumenJornada(dia);
       // Cada grupo se afirma por separado: sumar no alcanza, porque un grupo
       // mal clasificado seguiría cuadrando el total.
-      expect(r.porEnviar, 2, reason: 'pendiente sin subir y recibida sin subir');
+      expect(
+        r.porEnviar,
+        2,
+        reason: 'pendiente sin subir y recibida sin subir',
+      );
       expect(r.sinConfirmar, 1, reason: 'salió del teléfono y no hay acuse');
       expect(r.recibidas, 1, reason: 'acuse confirmado');
       expect(
