@@ -1,0 +1,53 @@
+# Recuperación en teléfono nuevo y confianza en los datos
+
+Spec para que el promotor retome su trabajo en otro teléfono y sepa qué pasó con sus datos.
+Rama base: `integracion/v12-remisiones-jornada` (esquema local **v12**, 298 pruebas en verde).
+
+## Specs
+
+- **S1** — Con una cuenta Firebase y cero fichas locales, el Home ofrece recuperar el historial con la etiqueta exacta «Recuperar mis fichas de otro teléfono». Hoy la recuperación existe en `ConfiguracionScreen` (`configuracion_screen.dart:64`, clave `abrir-recuperar-historial`) y en Mi jornada (`jornada_screen.dart:114`), pero ningún punto de entrada está en la pantalla donde aterriza el promotor.
+- **S2** — «Todo sincronizado» y «Nunca se subió desde esta cuenta» no pueden aparecer juntas. Hoy sí co-existen: `EstadoSync(enLinea: true, pendientes: 0, fichasHeredadas: 0, ultimaSubidaConfirmada: null)` produce el título `Todo sincronizado` (`tarjeta_estado_sync.dart:67`) y la fila `Nunca se subió desde esta cuenta` (`:114`). Ese estado deja al promotor sin saber si existe una copia remota.
+- **S3** — La app distingue tres hechos y los muestra como tres estados distintos: **cero pendientes locales**, **lectura confirmada del servidor** y **sin conexión**. Hoy el recuadro no puede distinguirlos porque no recibe ninguna señal de lectura remota: `desdeServidor` existe solo en `ResultadoRecuperacionHistorial` (`recuperacion_historial_service.dart:120-141`) y nunca llega a `EstadoSync` (`sync_manager.dart:14-31`).
+- **S4** — Criterio de aceptación con dos teléfonos: Ana sube dos visitas en el primero y las recupera en el segundo desde el inicio, sin volver a escribirlas.
+- **S5** — El estado «sin conexión» refleja un fallo real de red. Hoy los caminos de fallo de red en `sync_manager.dart:200-207` nunca ponen `enLinea` en `false`, así que un intento fallido puede seguir mostrando el estado en línea.
+
+## Tasks
+
+| ID | Spec | Ruta | Commit |
+|---|---|---|---|
+| T1 | S3, S5 | worker: modelo `EstadoSync` + `SyncManager` | pendiente |
+| T2 | S1 | worker: `home_screen.dart` | pendiente |
+| T3 | S2, S3 | worker: `tarjeta_estado_sync.dart` | pendiente |
+| T4 | S2, S3 | worker: pruebas que fijan la combinación anterior | pendiente |
+| T5 | S4 | inline + emuladores: recorrido de dos teléfonos | pendiente |
+
+Pruebas que fijan deliberadamente el comportamiento a cambiar y deben reabrirse:
+`test/tarjeta_estado_sync_test.dart:95` («sin sincronización registrada lo dice explícitamente») y
+`test/home_screen_test.dart:404-410` («sin subida confirmada lo dice explícitamente»), más las
+aserciones de `Todo sincronizado` en `tarjeta_estado_sync_test.dart:76` y `home_screen_test.dart:335`.
+
+## Log
+
+**L1 — pedido original del usuario, literal:**
+
+> Andrés, para el piloto en La Guajira yo priorizaría tres cosas: **que el promotor pueda retomar su trabajo si cambia de teléfono, que sepa qué pasó con cada remisión y que la universidad pueda validar si la herramienta funciona en campo**. Ya tienes una base para las tres.
+>
+> | Prioridad | Qué falta trabajar | Cómo sabrás que está listo |
+> |---|---|---|
+> | **1. Recuperar el historial en un teléfono nuevo** | La descarga ya existe, pero está escondida en Configuración. Cuando una cuenta Firebase entra y tiene cero fichas locales, mostrar **«Recuperar mis fichas de otro teléfono»**. También aclarar el mensaje de tu captura: «Todo sincronizado» junto a «Nunca se subió desde esta cuenta» deja al promotor sin saber si existe una copia remota. | Con dos teléfonos, Ana sube dos visitas en el primero y las recupera en el segundo desde el inicio. La app distingue **cero pendientes locales**, **lectura confirmada del servidor** y **sin conexión**. |
+> | **2. Verificar las correcciones en Android** | Repetir sobre la rama actual las pruebas de alto contraste, ingreso en frío sin señal y remisión con el servidor REST original. Las 40 capturas corresponden a una versión anterior a esos ajustes y al rediseño. | Puedes cerrar la app, abrirla sin señal con la cuenta previamente validada, consultar una ficha y guardar otra visita. El alto contraste conserva la pantalla y la remisión completa el recorrido entre dos dispositivos. |
+> | **3. Validar el tamizaje con Uniguajira** | Revisar con un docente de Nutrición o Enfermería los indicadores, las referencias, los casos límite y cómo se explican las alertas. Dos pendientes concretos son la referencia gráfica de Peso/Talla y el formulario que exige MUAC incluso cuando después lo muestra como «no evaluado». | El equipo académico acuerda casos de prueba con resultados esperados y deja documentado qué usos de la app están validados para el piloto. |
+> | **4. Dar seguimiento después de «Recibida»** | Hoy Ana puede saber que Luis recibió una remisión. Falta acordar con la brigada o la IPS qué ocurre después, quién tiene responsabilidad y cuándo toca volver a contactar a la familia. | Para cada caso de prueba, el equipo puede responder **quién lo tiene, cuál es la próxima acción y cuándo está prevista**, incluso si la visita se registra sin señal. |
+> | **5. Medir si ahorra trabajo frente al papel** | Con tu profesor, probar el mismo caso ficticio en ambos medios: buscar la ficha, registrar una segunda visita y dejar una remisión lista. Medir minutos, datos escritos dos veces y pasos que requieren ayuda. | Puedes explicar a Uniguajira **en qué paso se ganó tiempo, cuánto y dónde la app todavía estorba**. Esa evidencia también sirve como punto de partida para futuras investigaciones. |
+>
+> **Sobre la identidad guajira**, el siguiente paso visual sería llevar el diseño de los botones a la **ficha del niño y al resumen de jornada**. Son dos pantallas donde el promotor toma decisiones. Antes de extenderlo a toda la app, probaría los botones actuales con promotores y mediadores de la zona: pedirles que encuentren una ficha, registren una visita y revisen una remisión, sin indicarles dónde tocar. Ahí vas a descubrir tanto qué etiquetas se entienden como qué elementos sienten propios.
+>
+> **Mi elección para la siguiente entrega sería “cambio de teléfono y confianza en los datos”.** Tú mismo encontraste el problema usando la app de manera natural. Resolverlo daría una demostración concreta para tu profesor: registrar una visita sin señal, sincronizarla y recuperarla en otro teléfono sin volver a escribirla.
+
+**L2 — decisión del usuario sobre el orden de trabajo:** integrar primero las ramas en `main`, y después ejecutar la prioridad 1.
+
+**L3 — evidencia de la integración (2026-12-06).** `main` es ancestro de ambas ramas; la divergencia real es **6 contra 6** sobre el punto de división `16dd8c1`. `git merge-tree --write-tree` no reportó conflictos: `versionEsquema = 10` ya venía de los 24 commits compartidos, así que solo la línea de remisiones subió la constante a 12. El árbol integrado queda en **v12** con los bloques `oldVersion < 11` y `oldVersion < 12`. Verificación: `flutter analyze` limpio y **298/298** pruebas en verde.
+
+**L4 — evidencia de formateo.** `dart format --output=none --set-exit-if-changed lib test tool` salía con código 1 por tres archivos de la línea de jornada (`evaluacion_reporte.dart` de `d01cc65`, `nino_detalle_screen_test.dart` de `1f4caa5`, `sincronizacion_autoria_test.dart` de `6b9a97f`). Corregido antes de cualquier merge a `main`.
+
+**L5 — hallazgo que amplía el alcance de S3.** El recuadro no puede distinguir los tres hechos de S3 porque no recibe señal de lectura remota. Es un cambio de modelo, no de copy. Además `enLinea` nunca pasa a `false` en los caminos de fallo de red (`sync_manager.dart:200-207`), y `ConectividadPlus` reporta estado de radio, no alcance real de Internet (`conectividad_service.dart:6-9`).
