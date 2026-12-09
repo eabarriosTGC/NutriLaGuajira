@@ -215,14 +215,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   BotonMenu(
                     icono: Icons.today_outlined,
                     titulo: 'Mi jornada',
-                    descripcion: 'Preparar el teléfono y ver el resumen de hoy',
+                    descripcion: 'Preparar la salida y revisar las visitas de hoy',
                     onTap: () => _abrir(const JornadaScreen()),
                   ),
                   const SizedBox(height: 14),
                   BotonMenu(
                     icono: Icons.history,
                     titulo: 'Historial',
-                    descripcion: 'Evaluaciones guardadas en este dispositivo',
+                    descripcion: 'Consultar las visitas guardadas en este teléfono',
                     onTap: () => _abrir(const HistorialScreen()),
                   ),
                   const SizedBox(height: 14),
@@ -254,7 +254,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     icono: Icons.warning_amber,
                     titulo: 'Zonas en riesgo',
                     descripcion:
-                        'Consolidado por ranchería, ordenado por criticidad',
+                        'Consultar las rancherías por nivel de riesgo',
                     onTap: () => _abrir(const ZonasRiesgoScreen()),
                   ),
                   const SizedBox(height: 14),
@@ -262,7 +262,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     icono: Icons.map_outlined,
                     titulo: 'Mapa de riesgo',
                     descripcion:
-                        'Rancherías geolocalizadas con semáforo de criticidad',
+                        'Ubicar las rancherías con visitas registradas',
                     onTap: () => _abrir(const MapaRiesgoScreen()),
                   ),
                   const SizedBox(height: 14),

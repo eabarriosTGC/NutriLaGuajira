@@ -197,10 +197,11 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                  child: FilledButton.icon(
-                    onPressed: _nuevoInfante,
-                    icon: const Icon(Icons.person_add_alt_1),
-                    label: const Text('Registrar nuevo infante'),
+                  child: BotonMenu(
+                    destacado: true,
+                    onTap: _nuevoInfante,
+                    icono: Icons.person_add_alt_1,
+                    titulo: 'Registrar niño o niña',
                   ),
                 ),
               ],

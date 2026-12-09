@@ -7,6 +7,7 @@ import '../screens/seleccion_nino_screen.dart';
 import '../services/fechas.dart';
 import '../services/sync_manager.dart';
 import '../theme/semaforo.dart';
+import 'componentes.dart';
 import 'tarjeta_estado_sync.dart';
 
 /// Agregados locales que alimentan el dashboard de inicio (S5.2.2 y S5.2.4).
@@ -329,52 +330,14 @@ class _AccesoNuevoTamizaje extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final esquema = Theme.of(context).colorScheme;
-    final colorTexto = esquema.onPrimary;
-    return Semantics(
-      button: true,
-      label: 'Nuevo Tamizaje',
-      child: Card(
-        key: const Key('nuevo-tamizaje'),
-        color: esquema.primary,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
-            child: Row(
-              children: [
-                Icon(Icons.monitor_heart_outlined, size: 42, color: colorTexto),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Nuevo Tamizaje',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          color: colorTexto,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Registrar infante y evaluación antropométrica',
-                        style: TextStyle(fontSize: 13, color: colorTexto),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right, size: 32, color: colorTexto),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BotonMenu(
+    key: const Key('nuevo-tamizaje'),
+    destacado: true,
+    icono: Icons.monitor_heart_outlined,
+    titulo: 'Nuevo Tamizaje',
+    descripcion: 'Registrar las medidas de un niño o niña durante la visita',
+    onTap: onTap,
+  );
 }
 
 /// Termómetro/ranking de rancherías con más riesgo (S5.2.4).

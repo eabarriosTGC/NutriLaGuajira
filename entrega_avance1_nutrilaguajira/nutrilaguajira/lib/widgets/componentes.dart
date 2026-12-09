@@ -1,70 +1,96 @@
 import 'package:flutter/material.dart';
 
+import '../app_services.dart';
 import '../services/nutricion_service.dart';
 import '../theme/semaforo.dart';
 
-/// Boton grande del menu principal (área táctil amplia para uso en campo).
+/// Acciones de campo. La franja geométrica se dibuja en el teléfono.
 class BotonMenu extends StatelessWidget {
   const BotonMenu({
     super.key,
     required this.icono,
     required this.titulo,
-    required this.descripcion,
+    this.descripcion,
+    this.destacado = false,
     required this.onTap,
   });
 
   final IconData icono;
   final String titulo;
-  final String descripcion;
+  final String? descripcion;
+  final bool destacado;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final esquema = Theme.of(context).colorScheme;
+    final tema = Theme.of(context);
+    final esquema = tema.colorScheme;
+    final contraste = AppServices.preferencias.altoContraste.value ||
+        MediaQuery.highContrastOf(context);
+    final oscuro = tema.brightness == Brightness.dark;
+    final fondo = destacado
+        ? (contraste ? Colors.black : const Color(0xFF114D53))
+        : (contraste || oscuro ? esquema.surface : const Color(0xFFFFFAEF));
+    final tinta = destacado ? Colors.white : esquema.onSurface;
+    final acento = contraste
+        ? tinta
+        : (destacado ? const Color(0xFFE9BD87) : const Color(0xFF935630));
+    final forma = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: contraste ? tinta : acento, width: contraste ? 2 : 1),
+    );
+
     return Semantics(
       button: true,
-      label: titulo,
-      child: Card(
+      child: Material(
+        color: fondo,
+        shape: forma,
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
+          customBorder: forma,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 26,
-                  backgroundColor: esquema.primaryContainer,
-                  child: Icon(
-                    icono,
-                    size: 28,
-                    color: esquema.onPrimaryContainer,
+                SizedBox(
+                  width: 46,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icono, size: destacado ? 32 : 26, color: tinta),
+                      const SizedBox(height: 4),
+                      CustomPaint(
+                        size: const Size(42, 8),
+                        painter: _FranjaGeometrica(acento),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         titulo,
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w700,
+                        style: tema.textTheme.titleMedium?.copyWith(
+                          color: tinta,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        descripcion,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: esquema.onSurfaceVariant,
+                      if (descripcion != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          descripcion!,
+                          style: tema.textTheme.bodyMedium?.copyWith(color: tinta),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right, size: 28),
+                const SizedBox(width: 6),
+                Icon(Icons.chevron_right, color: tinta),
               ],
             ),
           ),
@@ -72,6 +98,36 @@ class BotonMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Tres rombos originales, inspirados en el ritmo visual de un tejido.
+class _FranjaGeometrica extends CustomPainter {
+  const _FranjaGeometrica(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pincel = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final paso = size.width / 3;
+    for (var i = 0; i < 3; i++) {
+      final x = i * paso;
+      canvas.drawPath(
+        Path()
+          ..moveTo(x + 1, size.height / 2)
+          ..lineTo(x + paso / 2, 1)
+          ..lineTo(x + paso - 1, size.height / 2)
+          ..lineTo(x + paso / 2, size.height - 1)
+          ..close(),
+        pincel,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FranjaGeometrica anterior) => color != anterior.color;
 }
 
 /// Chip gris que anuncia una funcion que llegara en el proximo sprint.
