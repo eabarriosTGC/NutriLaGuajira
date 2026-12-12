@@ -4,6 +4,7 @@ import '../data/models/evaluacion.dart';
 import '../data/models/nino.dart';
 import '../data/repositorio.dart';
 import 'firebase_auth_service.dart';
+import 'firebase_entorno.dart';
 
 /// Origen de una página leída desde Firestore.
 ///
@@ -62,7 +63,7 @@ class FirestoreLectorHistorial implements LectorHistorialNube {
   final FirebaseAuthService _auth;
 
   FirebaseFirestore get _firestore =>
-      _firestoreInyectado ?? FirebaseFirestore.instance;
+      _firestoreInyectado ?? FirebaseEntorno.firestore;
 
   @override
   bool get disponible => _auth.disponible && _auth.autenticadoEnFirebase;

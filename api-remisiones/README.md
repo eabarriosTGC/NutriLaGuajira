@@ -70,3 +70,35 @@ El script inicia Auth y Firestore temporales con las reglas de la rama. Usa
 un proyecto demo, tres cuentas ficticias y clientes sujetos a reglas. Prueba
 paginación, aislamiento por receptor, dos acuses concurrentes, reintento y
 lectura del mismo documento desde la identidad emisora.
+
+## Recorrido Android y API con dos AVD
+
+Desde la carpeta Flutter, inicia los servicios locales en una terminal:
+
+```sh
+firebase emulators:start --project demo-nutrilaguajira --config firebase.emuladores.json --only auth,firestore
+```
+
+En cada AVD de pruebas (sustituye SERIAL por el identificador de
+`adb devices`), ejecuta desde esa misma carpeta:
+
+```sh
+adb -s SERIAL reverse tcp:9099 tcp:9099
+adb -s SERIAL reverse tcp:8081 tcp:8081
+flutter run -d SERIAL -t tool/entrada_emulador.dart
+```
+
+Esta entrada debug usa una instancia Firebase secundaria llamada
+`demo-nutrilaguajira` para Auth y Firestore. Usa AVD dedicados con datos
+ficticios. Desde `api-remisiones`, ejecuta `node crear-cuentas-demo.mjs`
+y usa el UID de Luis que imprime para configurar el servidor original según
+la sección Ejecutar. También puedes usar las dos cuentas existentes del
+emulador y habilitar a su receptor en el directorio y en la API.
+
+Ana registra y remite una visita. Luis actualiza la bandeja y confirma desde
+la app. Ana actualiza la ficha. Repite con otra visita, esta vez confirmando
+por REST. Verifica que un segundo PUT conserva la primera fecha y que Ana
+ve ese mismo acuse. Para probar el ingreso en frío sin red, inicia sesión
+primero con conexión, corta Wi-Fi, datos y túneles ADB y cierra el proceso
+sin cerrar sesión desde la app. Prueba el mismo correo con una contraseña
+incorrecta y después con la correcta.

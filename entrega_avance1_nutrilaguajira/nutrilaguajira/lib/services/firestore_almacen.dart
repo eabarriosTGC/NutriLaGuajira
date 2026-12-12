@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'firebase_auth_service.dart';
+import 'firebase_entorno.dart';
 
 /// Un documento remoto listo para escribir en Firestore.
 ///
@@ -60,7 +61,7 @@ class FirestoreAlmacen implements AlmacenNube {
   final FirebaseAuthService _auth;
 
   FirebaseFirestore get _firestore =>
-      _firestoreInyectado ?? FirebaseFirestore.instance;
+      _firestoreInyectado ?? FirebaseEntorno.firestore;
 
   @override
   bool get disponible => _auth.disponible && _auth.autenticadoEnFirebase;

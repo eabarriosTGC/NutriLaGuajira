@@ -42,10 +42,19 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
       MaterialPageRoute<Nino>(builder: (_) => const NinoFormScreen()),
     );
     if (nino == null || !mounted) return;
-    await _irAEvaluacion(nino);
+    await _irAEvaluacion(nino, primeraVisita: true);
   }
 
-  Future<void> _irAEvaluacion(Nino nino) async {
+  Future<void> _irAEvaluacion(Nino nino, {bool primeraVisita = false}) async {
+    if (!primeraVisita) {
+      final guardada = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => EvaluacionFormScreen(nino: nino, volverAFicha: true),
+        ),
+      );
+      if (mounted && guardada == true) await _irAFicha(nino);
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => EvaluacionFormScreen(nino: nino)),
     );
@@ -192,10 +201,11 @@ class _SeleccionNinoScreenState extends State<SeleccionNinoScreen> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                  child: FilledButton.icon(
-                    onPressed: _nuevoInfante,
-                    icon: const Icon(Icons.person_add_alt_1),
-                    label: const Text('Registrar nuevo infante'),
+                  child: BotonMenu(
+                    destacado: true,
+                    onTap: _nuevoInfante,
+                    icono: Icons.person_add_alt_1,
+                    titulo: 'Registrar niño o niña',
                   ),
                 ),
               ],
