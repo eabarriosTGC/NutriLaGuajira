@@ -1,4 +1,6 @@
 "use client";
+import { entrar, consultar, Fallo } from "./firebase.mjs";
+import { LogOut, RefreshCw, LockKeyhole, CloudCheck } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard,
@@ -85,7 +87,12 @@ function Logo() {
 }
 function Paisaje() {
   return (
-    <svg viewBox="0 0 240 150" className="paisaje" aria-hidden>
+    <svg
+      preserveAspectRatio="xMidYMax slice"
+      viewBox="0 0 240 150"
+      className="paisaje"
+      aria-hidden
+    >
       <circle cx="164" cy="67" r="32" fill="#f9cb7b" />
       <path d="M0 68 Q40 59 100 88 T240 78V150H0" fill="#f6deb3" />
       <path d="M0 106 Q65 105 129 88 T240 80V150H0" fill="#e5a06c" />
@@ -281,7 +288,7 @@ function Donut({ total, values, go }) {
         </div>
         <div className="keys">
           {values.map((n, i) => (
-            <button key={i} onClick={() => go(1, estados[i])}>
+            <button key={i} disabled={!go} onClick={() => go?.(1, estados[i])}>
               <i style={{ background: tones[i] }} />
               {estados[i]}
               <b>{n}</b>
@@ -449,6 +456,9 @@ function Caso({ row: r, fin, editar, cerrar }) {
   );
 }
 export default function Page() {
+  return process.env.NEXT_PUBLIC_NUTRI_KEY ? <Privado /> : <Demo />;
+}
+function Demo() {
   const [base, setBase] = useState(null),
     [tab, setTab] = useState(0),
     [dias, setDias] = useState(30),
@@ -919,5 +929,267 @@ export default function Page() {
         />
       )}
     </>
+  );
+}
+function Privado() {
+  const [res, setRes] = useState(null),
+    [error, setError] = useState(""),
+    [cargando, setCargando] = useState(false),
+    [dias, setDias] = useState(30);
+  const session = useRef(null),
+    pending = useRef(null),
+    timer = useRef(null);
+  function salir(msg = "") {
+    pending.current?.abort();
+    pending.current = null;
+    clearTimeout(timer.current);
+    session.current = null;
+    setRes(null);
+    setError(msg);
+    setCargando(false);
+    setDias(30);
+  }
+  useEffect(() => {
+    const ocultar = () => salir();
+    window.addEventListener("pagehide", ocultar);
+    return () => {
+      window.removeEventListener("pagehide", ocultar);
+      clearTimeout(timer.current);
+      pending.current?.abort();
+    };
+  }, []);
+  async function cargar(event) {
+    event?.preventDefault();
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal } = controller;
+    const timeout = setTimeout(() => controller.abort(), 45000);
+    setError("");
+    setCargando(true);
+    try {
+      if (event) {
+        const form = event.currentTarget;
+        const email = form.elements.correo.value,
+          clave = form.elements.clave.value;
+        form.elements.clave.value = "";
+        const identidad = await entrar(
+          process.env.NEXT_PUBLIC_NUTRI_KEY,
+          email,
+          clave,
+          signal,
+        );
+        if (signal.aborted) throw Error();
+        session.current = identidad;
+        timer.current = setTimeout(
+          () => salir("La sesión de consulta terminó. Vuelve a ingresar."),
+          15 * 60000,
+        );
+      }
+      const datos = await consultar(session.current, signal);
+      if (!signal.aborted) setRes(datos);
+      else throw Error();
+    } catch (e) {
+      if (pending.current === controller)
+        salir(
+          e instanceof Fallo
+            ? e.message
+            : "No se pudo completar la consulta. Revisa la conexión y vuelve a ingresar.",
+        );
+    } finally {
+      clearTimeout(timeout);
+      if (pending.current === controller) {
+        pending.current = null;
+        setCargando(false);
+      }
+    }
+  }
+  if (!res)
+    return (
+      <main className="acceso">
+        <section className="panel">
+          <Logo />
+          <div className="contenido">
+            <span className="seguro">
+              <LockKeyhole size={15} />
+              Acceso privado
+            </span>
+            <h1>Consulta tu respaldo</h1>
+            <p>
+              Usa la misma cuenta de NutriLaGuajira que utilizas en el teléfono.
+            </p>
+            <form onSubmit={cargar}>
+              <label>
+                Correo electrónico
+                <input
+                  type="email"
+                  name="correo"
+                  autoComplete="username"
+                  required
+                  placeholder="nombre@institucion.edu.co"
+                />
+              </label>
+              <label>
+                Contraseña
+                <input
+                  type="password"
+                  name="clave"
+                  autoComplete="current-password"
+                  required
+                  placeholder="Tu contraseña"
+                />
+              </label>
+              {error && (
+                <p className="late" role="alert">
+                  {error}
+                </p>
+              )}
+              <button className="primary" disabled={cargando}>
+                {cargando ? "Consultando Firebase…" : "Consultar mi cuenta"}
+                <ArrowRight size={18} />
+              </button>
+            </form>
+            <small>
+              Solo lectura · La sesión se cierra a los 15 minutos. Las cuentas
+              demo del teléfono funcionan únicamente en la app.
+            </small>
+          </div>
+          <Paisaje />
+        </section>
+      </main>
+    );
+  const { agenda, registros, corte, omitidos } = res;
+  const fin = corte.slice(0, 10),
+    desde = fecha(fin, 1 - dias);
+  const rows = registros.filter((r) => r.fecha >= desde && r.fecha <= fin);
+  const valores = estados.map(
+    (_, i) => rows.filter((r) => r.color === i).length,
+  );
+  const metrics = [
+    ["Tamizajes", rows.length, ClipboardCheck, "Últimos " + dias + " días"],
+    [
+      "Visitas abiertas",
+      agenda.hoy + agenda.futuras + agenda.vencidas,
+      CalendarClock,
+      "Toda la agenda",
+    ],
+    ["Visitas vencidas", agenda.vencidas, Clock3, "Incluidas en abiertas"],
+    [
+      "Intervenciones",
+      agenda.intervenciones,
+      UserRoundCheck,
+      "Historial completo",
+    ],
+  ];
+  return (
+    <main className="privado">
+      <div className="barra">
+        <Logo />
+        <button className="link" onClick={() => salir()}>
+          <LogOut size={18} />
+          Cerrar sesión
+        </button>
+      </div>
+      <div className="intro">
+        <div>
+          <span className="seguro">
+            <CloudCheck size={16} />
+            Firebase · Solo lectura
+          </span>
+          <h1>Mi seguimiento</h1>
+          <p>
+            Consulta del {date(fin)} a las {corte.slice(11, 16)} · Hora de
+            Colombia
+          </p>
+        </div>
+        <div className="filters">
+          <Select
+            icon={CalendarDays}
+            aria-label="Periodo de tamizaje"
+            value={dias}
+            onChange={(e) => setDias(Number(e.target.value))}
+          >
+            {[7, 30, 90].map((n) => (
+              <option key={n} value={n}>
+                Últimos {n} días
+              </option>
+            ))}
+          </Select>
+          <button
+            className="primary"
+            disabled={cargando}
+            onClick={() => cargar()}
+          >
+            <RefreshCw size={16} />
+            {cargando ? "Consultando…" : "Actualizar"}
+          </button>
+        </div>
+      </div>
+      {Boolean(omitidos || agenda.conflictos) && (
+        <p role="alert" className="alerta">
+          Se excluyeron {omitidos} evaluaciones incompletas y{" "}
+          {agenda.conflictos} historiales de agenda por revisar en la app.
+        </p>
+      )}
+      <div className="stats">
+        {metrics.map(([titulo, n, Icono, sub], i) => (
+          <article className={"stat s" + i} key={titulo}>
+            <span className="tile">
+              <Icono size={20} />
+            </span>
+            <span>{titulo}</span>
+            <strong>{n}</strong>
+            <small>{sub}</small>
+          </article>
+        ))}
+      </div>
+      {rows.length ? (
+        <div className="charts">
+          <Chart rows={rows} fin={fin} dias={dias} />
+          <Donut total={rows.length} values={valores} />
+        </div>
+      ) : (
+        <article className="panel vacio">
+          <h2>Sin tamizajes en este periodo</h2>
+          <p>
+            Amplía el periodo o pulsa Sincronizar ahora en la app con esta misma
+            cuenta. Después actualiza el panel.
+          </p>
+        </article>
+      )}
+      <article className="panel">
+        <h2>Agenda de mi cuenta</h2>
+        <p>
+          Las citas se interpretan en hora de Colombia. El filtro de días aplica
+          a los tamizajes. Historial con semáforo válido · {registros.length}{" "}
+          tamizajes.
+        </p>
+        {[
+          "Vencidas",
+          "Pendientes para hoy",
+          "Próximos días",
+          "Visitas realizadas en el historial",
+        ].map((t, i) => (
+          <div key={t} className="report">
+            <span>{t}</span>
+            <b>
+              {
+                [
+                  agenda.vencidas,
+                  agenda.hoy,
+                  agenda.futuras,
+                  agenda.realizadas,
+                ][i]
+              }
+            </b>
+          </div>
+        ))}
+      </article>
+      <footer>
+        <ShieldCheck size={17} />
+        Solo aparecen los datos que esta cuenta ha sincronizado. No se incluyen
+        registros de otras brigadas.
+      </footer>
+    </main>
   );
 }

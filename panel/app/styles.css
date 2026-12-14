@@ -880,3 +880,127 @@ dialog p {
     display: none;
   }
 }
+.acceso,
+.privado {
+  margin: 0 auto;
+  max-width: 1280px;
+  padding: 0 4vw 30px;
+}
+.acceso {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 30px 14px;
+  background:
+    radial-gradient(ellipse at 50% 10%, #fff4dd, transparent 54%),
+    linear-gradient(#f0f6f4, #d4ebe5);
+  max-width: none;
+}
+.acceso section.panel:not(.table) {
+  width: min(440px, 100%);
+  overflow: hidden;
+  padding: 0;
+  border-radius: 24px;
+  box-shadow: 0 14px 55px #173a3212;
+}
+.acceso .logo {
+  margin: 28px 8% 20px;
+}
+.contenido {
+  padding: 0 8%;
+}
+.seguro {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #e3f4ed;
+  color: var(--ink);
+  padding: 6px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 750;
+  margin: 0 0 12px;
+}
+.acceso h1 {
+  font-size: 26px;
+}
+.acceso form {
+  display: grid;
+  margin: 20px 0 15px;
+  gap: 16px;
+}
+.acceso label {
+  font-size: 13px;
+  font-weight: 750;
+}
+.acceso input {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  border-radius: 10px;
+  border: 1px solid #cddbd7;
+  padding: 12px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.acceso .primary {
+  padding: 14px;
+}
+.acceso small {
+  display: block;
+  line-height: 1.6;
+}
+.acceso .paisaje {
+  height: auto;
+  max-height: none;
+  width: 100%;
+  margin: 0;
+  aspect-ratio: 2.8;
+}
+.acceso .paisaje path,
+.acceso .paisaje circle {
+  transform: translateY(1px);
+}
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 28px;
+}
+.barra .logo {
+  margin-left: 0;
+}
+.privado .keys button:disabled {
+  opacity: 1;
+  color: inherit;
+}
+.alerta {
+  background: #fff0cc;
+  padding: 12px;
+  border-radius: 9px;
+  margin: 12px 0;
+  color: #734816;
+}
+.vacio {
+  margin-bottom: 18px;
+}
+@media (max-width: 470px) {
+  .barra .link {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .barra .logo {
+    font-size: 15px;
+  }
+  .barra .logo svg {
+    width: 30px;
+  }
+  .privado .filters {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .privado .primary {
+    font-size: 12px;
+  }
+}
