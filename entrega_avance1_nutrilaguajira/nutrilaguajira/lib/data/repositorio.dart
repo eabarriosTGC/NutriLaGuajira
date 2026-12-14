@@ -13,6 +13,7 @@ import 'models/resumen_zona.dart';
 import '../services/uuid_local.dart';
 
 part 'seguimiento.dart';
+part 'respaldo_agenda.dart';
 
 /// Resultado de importar una página del historial remoto.
 ///
@@ -558,10 +559,12 @@ class Repositorio {
           WHERE sincronizado = 0 AND autor_uid = ?) +
         (SELECT COUNT(*) FROM ${DbNutriLaGuajira.tablaEvaluaciones} e
           INNER JOIN ${DbNutriLaGuajira.tablaNinos} n ON n.id = e.nino_id
-          WHERE e.sincronizado = 0 AND e.autor_uid = ? AND n.autor_uid = ?)
+          WHERE e.sincronizado = 0 AND e.autor_uid = ? AND n.autor_uid = ?) +
+        (SELECT COUNT(*) FROM seguimientos s JOIN ninos n ON n.id=s.nino_id
+          WHERE s.sincronizado=0 AND s.autor_uid=? AND n.autor_uid=s.autor_uid)
         AS total
     ''',
-      [autor, autor, autor],
+      [autor, autor, autor, autor],
     );
     return (filas.first['total'] as num?)?.toInt() ?? 0;
   }

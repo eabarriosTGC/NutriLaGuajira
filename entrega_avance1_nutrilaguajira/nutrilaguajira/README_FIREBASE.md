@@ -136,6 +136,10 @@ promotores/{uid}/evaluaciones/{uuid}
   clasificacion, color, observacion, lat, lng, alertaCritica,
   actualizadoEnLocal, promotorUid, origen, sincronizadoEn
 
+promotores/{uid}/seguimientos/{uuidMovimiento}
+  promotorUid, ninoUuid, orden, anteriorUuid, accion, responsable,
+  nota, registrada, proxima, sincronizadoEn (serverTimestamp)
+
 alertas_criticas/{uid}_{uuidEvaluacion}
   promotorUid, ninoUuid, ninoNombre, comunidad, evaluacionUuid,
   severidad: "ROJO", clasificacion, color, fecha, edadMeses, pesoKg,
@@ -216,13 +220,13 @@ procedencia que trae el documento remoto. Las filas anteriores quedan con
 ### E. Recuperar el historial en una instalación nueva
 
 La acción **Configuración → Recuperar mi historial** solo aparece con una cuenta
-Firebase. Lee únicamente `promotores/{uid}/ninos` y
-`promotores/{uid}/evaluaciones` con `Source.server`, en páginas de 50.
+Firebase. Lee las colecciones propias `ninos`, `evaluaciones` y `seguimientos`
+bajo `promotores/{uid}` con `Source.server`, en páginas de 50.
 
 - Identifica por UID + UUID estable; ignora `idLocal`.
 - Importa primero las fichas y resuelve la evaluación por `ninoUuid` contra el
   id local de esa instalación.
-- Cada página es una transacción SQLite. Un corte deja consistente lo
+- En fichas y evaluaciones cada página es una transacción SQLite. Un corte deja consistente lo
   confirmado y el botón **Reintentar** completa lo que falte.
 - Las filas recuperadas quedan `sincronizado = 1`. No crean alertas, no envían
   SMS, no se encolan y no cambian la última subida confirmada.
@@ -238,6 +242,14 @@ Firebase. Lee únicamente `promotores/{uid}/ninos` y
 La integración real se ejecuta en `integration_test/firebase_emulador_test.dart`
 con Auth + Firestore Emulator y dos bases SQLite independientes. No se usaron
 dos dispositivos físicos ni Admin SDK.
+
+### Respaldo de la agenda desde SQLite v14
+
+- La migración conserva las filas de v13 y crea un ID estable por movimiento. El prefijo numérico ordena los documentos de cada ficha. La referencia al movimiento anterior permite detectar versiones divergentes. Las horas se guardan en ISO local del dispositivo, sin conversión de zona.
+- Se confirma primero la ficha. El nuevo documento referencia su UUID y no incluye el ID numérico del teléfono. Un reintento vuelve a escribir en la misma ruta. Solo se marcan los lotes confirmados de esa cuenta.
+- Se leen todas las páginas de movimientos antes de aplicar la agenda en una transacción. Los registros modificados localmente se conservan. Las ramas incompatibles se informan para revisión. El tamaño en memoria de esta operación crece con el historial de la cuenta.
+- El permiso existente para el propietario bajo `promotores/{uid}` cubre la colección en las reglas del repositorio. No se otorgan permisos al responsable anotado. El modelo sigue siendo un respaldo operativo, sin versiones protegidas contra borrado por su propietario.
+- Pruebas con SQLite y adaptadores simulados en `test/respaldo_agenda_test.dart`. La prueba ampliada de Android con el SDK se encuentra en `integration_test/firebase_emulador_test.dart`. Consulta [AGENDA.md](AGENDA.md) para el recorrido manual.
 
 ### F. Remisión mínima de una evaluación
 
@@ -357,7 +369,7 @@ del piloto.
       `shared_preferences` y `crypto` en `pubspec.yaml`.
 - [x] `FirebaseAuthService` con login online + respaldo offline.
 - [x] `FirestoreStrategy implements SincronizacionStrategy`.
-- [x] Guardado local marca `sincronizado = 0` (infantes y evaluaciones).
+- [x] Guardado local marca `sincronizado = 0` (infantes, evaluaciones y agenda).
 - [x] Sincronización por lotes a `promotores/{uid}/...` con `WriteBatch`.
 - [x] Alerta ROJO en `alertas_criticas`.
 - [x] Escucha de conectividad + sincronización al volver a la app.

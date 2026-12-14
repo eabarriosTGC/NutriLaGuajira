@@ -15,6 +15,7 @@ class ResultadoSincronizacion {
     this.omitido = false,
     this.ninos = 0,
     this.evaluaciones = 0,
+    this.movimientos = 0,
     this.alertas = 0,
     this.escriturasConfirmadas = 0,
     this.parcial = false,
@@ -28,6 +29,7 @@ class ResultadoSincronizacion {
       omitido = true,
       ninos = 0,
       evaluaciones = 0,
+      movimientos = 0,
       alertas = 0,
       escriturasConfirmadas = 0,
       parcial = false,
@@ -39,6 +41,7 @@ class ResultadoSincronizacion {
   /// Registros confirmados en esta ejecución (no los seleccionados).
   final int ninos;
   final int evaluaciones;
+  final int movimientos;
   final int alertas;
 
   /// Total de escrituras (registros + alertas) que Firestore confirmó.
@@ -52,7 +55,7 @@ class ResultadoSincronizacion {
 
   final String? detalle;
 
-  int get total => ninos + evaluaciones;
+  int get total => ninos + evaluaciones + movimientos;
 
   /// Una ejecución vacía no es una subida confirmada.
   bool get huboEscrituras => escriturasConfirmadas > 0;
@@ -72,7 +75,7 @@ class ResultadoSincronizacion {
 ///    [SmsIntentStrategy] en [AlertaService] (envía la alerta a la colección
 ///    global `alertas_criticas`).
 /// 2. Ofrece [sincronizar], el envío en lote de los registros locales marcados
-///    con `sincronizado = 0` (infantes y evaluaciones).
+///    con `sincronizado = 0` (infantes, evaluaciones y agenda).
 ///
 /// **SQLite sigue siendo la fuente de verdad local.** Esta clase nunca calcula
 /// Z-scores ni alimenta la UI: solo copia a la nube lo que ya está persistido.
@@ -146,13 +149,17 @@ class FirestoreStrategy implements SincronizacionStrategy {
     _enCurso = true;
     var ninosConfirmados = 0;
     var evaluacionesConfirmadas = 0;
+    var movimientosConfirmados = 0;
     var alertasConfirmadas = 0;
     DateTime? ultimaConfirmada;
     try {
+      // Tomar primero la agenda para que las nuevas fichas de este corte
+      // queden incluidas en el lote de padres que se confirma antes.
+      final agenda = await _repo.agendaPendiente(uid);
       final ninos = await _repo.ninosPendientes(autorUid: uid);
       final evaluaciones = await _repo.evaluacionesPendientes(autorUid: uid);
 
-      if (ninos.isEmpty && evaluaciones.isEmpty) {
+      if (ninos.isEmpty && evaluaciones.isEmpty && agenda.isEmpty) {
         // Una comprobación sin pendientes no es una subida confirmada.
         return const ResultadoSincronizacion(
           exito: true,
@@ -208,22 +215,46 @@ class FirestoreStrategy implements SincronizacionStrategy {
         ultimaConfirmada = momento;
       }
 
+      for (final lote in _lotes(agenda, _tamanoLote)) {
+        if (_almacen.uid != uid) throw StateError('La cuenta cambió.');
+        if (lote.any(
+          (m) => (m.datos['ninoUuid'] as String?)?.isNotEmpty != true,
+        )) {
+          throw StateError('Hay una visita sin ficha verificable.');
+        }
+        await _almacen.guardarLote([
+          for (final m in lote)
+            DocumentoNube('promotores/$uid/seguimientos/${m.uuid}', m.datos),
+        ]);
+        await _repo.confirmarAgenda(uid, lote);
+        await _repo.registrarSubidaConfirmada(autorUid: uid, momento: momento);
+        movimientosConfirmados += lote.length;
+        ultimaConfirmada = momento;
+      }
+
       return ResultadoSincronizacion(
         exito: true,
         ninos: ninosConfirmados,
         evaluaciones: evaluacionesConfirmadas,
+        movimientos: movimientosConfirmados,
         alertas: alertasConfirmadas,
         escriturasConfirmadas:
-            ninosConfirmados + evaluacionesConfirmadas + alertasConfirmadas,
+            ninosConfirmados +
+            evaluacionesConfirmadas +
+            alertasConfirmadas +
+            movimientosConfirmados,
         ultimaSubidaConfirmada: ultimaConfirmada,
         detalle:
             'Sincronizado: $ninosConfirmados infantes y '
-            '$evaluacionesConfirmadas evaluaciones',
+            '$evaluacionesConfirmadas evaluaciones · $movimientosConfirmados movimientos de agenda',
       );
     } catch (error) {
       // Manejo silencioso: la app sigue operando offline y se reintenta al
       // recuperar la conexión o al pulsar el indicador de la nube.
-      final parcial = ninosConfirmados > 0 || evaluacionesConfirmadas > 0;
+      final parcial =
+          ninosConfirmados > 0 ||
+          evaluacionesConfirmadas > 0 ||
+          movimientosConfirmados > 0;
       debugPrint(
         '[NutriLaGuajira] No se pudo sincronizar con Firestore '
         '(los datos siguen en SQLite): $error',
@@ -232,9 +263,13 @@ class FirestoreStrategy implements SincronizacionStrategy {
         exito: false,
         ninos: ninosConfirmados,
         evaluaciones: evaluacionesConfirmadas,
+        movimientos: movimientosConfirmados,
         alertas: alertasConfirmadas,
         escriturasConfirmadas:
-            ninosConfirmados + evaluacionesConfirmadas + alertasConfirmadas,
+            ninosConfirmados +
+            evaluacionesConfirmadas +
+            alertasConfirmadas +
+            movimientosConfirmados,
         parcial: parcial,
         ultimaSubidaConfirmada: ultimaConfirmada,
         detalle: parcial

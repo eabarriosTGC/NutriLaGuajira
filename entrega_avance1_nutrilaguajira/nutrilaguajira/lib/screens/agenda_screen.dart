@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data/repositorio.dart';
+import '../app_services.dart';
 import '../data/models/nino.dart';
 import '../services/avisos_visitas.dart';
 import '../services/fechas.dart';
@@ -200,8 +201,10 @@ class _AgendaScreenState extends State<AgendaScreen>
                         'Seguimiento en este teléfono',
                         style: tema.textTheme.titleLarge,
                       ),
-                      const Text(
-                        'Solo incluye visitas programadas de tu cuenta. La agenda no se sube a la nube.',
+                      Text(
+                        Sesion.esFirebase
+                            ? 'Se guarda en el teléfono y se respalda al sincronizar. Para traer visitas de otro equipo, usa Recuperar mi historial.'
+                            : 'En modo demo las visitas se guardan solo en este teléfono.',
                       ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,

@@ -47,7 +47,7 @@ class EstadoSync {
   final bool enLinea;
   final bool sincronizando;
 
-  /// Infantes + evaluaciones de la cuenta activa con `sincronizado = 0`.
+  /// Infantes, evaluaciones y agenda de la cuenta activa con `sincronizado = 0`.
   final int pendientes;
 
   /// Fichas heredadas (`autor_uid = NULL`) pendientes de revisión.
@@ -123,6 +123,18 @@ class SyncManager {
   StreamSubscription<bool>? _suscripcion;
   bool _iniciado = false;
   bool _enCurso = false;
+  String? _agendaEnEspera;
+
+  /// Si se guardó durante una subida, su lote pudo haberse tomado ya.
+  /// Varias ediciones en ese intervalo necesitan una sola pasada adicional.
+  void agendaModificada(String uid) {
+    if (uid != _autorUid || uid.startsWith('local:')) return;
+    if (_enCurso) {
+      _agendaEnEspera = uid;
+    } else {
+      unawaited(solicitarSincronizacion());
+    }
+  }
 
   /// Identidad activa. El login la fija con [iniciar] o [cambiarCuenta].
   String? _autorUid;
@@ -198,6 +210,7 @@ class SyncManager {
     _suscripcion = null;
     _iniciado = false;
     _enCurso = false;
+    _agendaEnEspera = null;
     _autorUid = null;
     // No se conserva el estado de la cuenta que cierra sesión.
     estado.value = const EstadoSync();
@@ -311,6 +324,11 @@ class SyncManager {
       return null;
     } finally {
       _enCurso = false;
+      final espera = _agendaEnEspera;
+      _agendaEnEspera = null;
+      if (espera != null && espera == _autorUid) {
+        unawaited(solicitarSincronizacion());
+      }
     }
   }
 

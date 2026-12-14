@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
+import '../services/avisos_visitas.dart';
 import '../services/recuperacion_historial_service.dart';
 
 /// Mensaje del resultado de la recuperación que ve el promotor al volver (S6).
@@ -16,6 +17,13 @@ String mensajeRecuperacion(ResultadoRecuperacionHistorial resultado) {
   final fichas = resultado.ninosInsertados + resultado.ninosActualizados;
   // Una recuperación interrumpida conserva lo que sí guardó, y lo advierte.
   final prefijo = resultado.parcial ? 'Recuperación parcial: ' : '';
+  if (resultado.hayAdvertencias && resultado.exito) {
+    return 'Hay registros que requieren revisión. Consulta el detalle de la recuperación.';
+  }
+  if (resultado.movimientosInsertados > 0) {
+    final cantidad = resultado.movimientosInsertados;
+    return '${prefijo}Agenda · $cantidad ${cantidad == 1 ? "movimiento nuevo" : "movimientos nuevos"}';
+  }
   if (visitas > 0) {
     return visitas == 1
         ? '${prefijo}1 visita recuperada en este teléfono'
@@ -99,6 +107,11 @@ class _RecuperarHistorialScreenState extends State<RecuperarHistorialScreen> {
     });
     try {
       final resultado = await servicio.recuperar(autorUid: uid);
+      if (resultado.movimientosInsertados > 0 &&
+          AppServices.listo &&
+          Sesion.uid == uid) {
+        await AvisosVisitas.actualizar(AppServices.repo);
+      }
       if (!mounted) return;
       if (Sesion.uid != uid) {
         // No mostrar ni los conteos ni el mensaje de la cuenta anterior.
@@ -192,7 +205,7 @@ class _RecuperarHistorialScreenState extends State<RecuperarHistorialScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'Recupera las fichas y evaluaciones ya sincronizadas de '
+                      'Recupera fichas, evaluaciones y agenda sincronizadas de '
                       'esta cuenta. No envía alertas, no sube registros y no '
                       'cambia la última subida confirmada.',
                       style: TextStyle(color: esquema.onSurfaceVariant),
@@ -337,6 +350,10 @@ class _RecuperarHistorialScreenState extends State<RecuperarHistorialScreen> {
                         valor: '${resultado.evaluacionesActualizadas}',
                       ),
                       _Linea(
+                        etiqueta: 'Movimientos de agenda nuevos',
+                        valor: '${resultado.movimientosInsertados}',
+                      ),
+                      _Linea(
                         etiqueta: 'Lectura',
                         valor: resultado.desdeServidor
                             ? 'Confirmada por el servidor'
@@ -345,8 +362,7 @@ class _RecuperarHistorialScreenState extends State<RecuperarHistorialScreen> {
                       if (resultado.conflictos.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         Text(
-                          '${resultado.conflictos.length} cambio(s) local(es) '
-                          'pendiente(s) se conservaron:',
+                          '${resultado.conflictos.length} conflictos. Se conservaron los datos locales.',
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         for (final conflicto in resultado.conflictos.take(5))

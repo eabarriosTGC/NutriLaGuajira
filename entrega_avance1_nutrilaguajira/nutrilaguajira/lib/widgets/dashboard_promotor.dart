@@ -21,9 +21,8 @@ import 'tarjeta_estado_sync.dart';
 /// "lo que registré estos días", mientras que una semana calendario dejaría el
 /// lunes con casi cero registros aunque hubiera tamizado el domingo.
 ///
-/// El rótulo "Alertas pendientes por sincronizar" es el literal del módulo 5 y
-/// su número es `Repositorio.contarPendientes()`: los registros locales
-/// (infantes y evaluaciones) que todavía no subieron. Es el mismo dato que usa
+/// `Repositorio.contarPendientes()` incluye fichas, evaluaciones y agenda
+/// que todavía no subieron. Es el mismo dato que usa
 /// [EstadoSync.pendientes], así que la cifra nunca contradice a la tarjeta de
 /// sincronización de abajo.
 class ResumenDashboard {
@@ -181,7 +180,7 @@ class DashboardPromotor extends StatelessWidget {
           key: const Key('resumen-pendientes'),
           icono: Icons.cloud_upload_outlined,
           valor: valor(datos.pendientes),
-          etiqueta: 'Alertas pendientes por sincronizar',
+          etiqueta: 'Registros pendientes por sincronizar',
           detalle: 'Registros locales sin subir a la nube',
         ),
         const SizedBox(height: 20),

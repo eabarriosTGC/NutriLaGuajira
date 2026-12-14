@@ -699,6 +699,24 @@ void main() {
         edema: true,
         fecha: DateTime(2026, 11, 28, 10),
       );
+      final cita = DateTime.now().add(const Duration(days: 4));
+      await repo.registrarVisita(
+        ninoId: idNino,
+        uid: anaUid,
+        anterior: null,
+        accion: AccionVisita.programar,
+        responsable: 'Ana',
+        nota: 'Ejemplo',
+        fecha: cita,
+      );
+      await repo.registrarVisita(
+        ninoId: idNino,
+        uid: anaUid,
+        anterior: (await repo.movimientos(idNino)).single.id,
+        accion: AccionVisita.intervenir,
+        responsable: 'Ana',
+        nota: 'Contacto de prueba',
+      );
       final subidaA = await FirestoreStrategy(
         repo: repo,
         almacen: FirestoreAlmacen(auth: auth),
@@ -706,6 +724,7 @@ void main() {
         ahora: () => DateTime(2026, 11, 30, 9),
       ).sincronizar(forzar: true, autorUid: anaUid);
       expect(subidaA.exito, isTrue);
+      expect(subidaA.movimientos, 2);
       final confirmadaA = await repo.ultimaSubidaConfirmada(anaUid);
       expect(confirmadaA, isNotNull);
 
@@ -746,6 +765,11 @@ void main() {
       final recuperado = await repo.ninoPorUuid(ninoAna.uuid!);
       expect(recuperado, isNotNull);
       expect(recuperado!.id, isNot(1));
+      expect(recuperacionB.movimientosInsertados, 2);
+      final movimiento = (await repo.visitasPendientes()).single;
+      expect(movimiento.ninoId, recuperado.id);
+      expect(movimiento.proxima, cita);
+      expect(movimiento.nota, 'Contacto de prueba');
       final historialB = await repo.historial();
       expect(historialB, hasLength(2));
       expect(
@@ -771,6 +795,14 @@ void main() {
         fecha: DateTime(2026, 11, 29, 11),
       );
       expect(await repo.historial(ninoId: recuperado.id!), hasLength(3));
+      await repo.registrarVisita(
+        ninoId: recuperado.id!,
+        uid: anaUid,
+        anterior: movimiento.id,
+        accion: AccionVisita.completar,
+        responsable: 'Ana',
+        nota: 'Cierre de prueba',
+      );
       final subidaB = await FirestoreStrategy(
         repo: repo,
         almacen: FirestoreAlmacen(auth: auth),
@@ -797,6 +829,13 @@ void main() {
 
       expect(recuperacionA.exito, isTrue);
       expect(recuperacionA.evaluacionesInsertadas, 1);
+      expect(recuperacionA.movimientosInsertados, 1);
+      expect(await repo.visitasPendientes(), isEmpty);
+      expect(await repo.movimientos(idNino), hasLength(3));
+      expect(
+        (await servicioA.recuperar(autorUid: anaUid)).movimientosInsertados,
+        0,
+      );
       final historialA = await repo.historial();
       expect(historialA, hasLength(3));
       expect(historialA.map((evaluacion) => evaluacion.uuid).toSet(), <String>{

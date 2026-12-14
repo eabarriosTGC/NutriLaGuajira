@@ -75,6 +75,9 @@ class _SeguimientoScreenState extends State<SeguimientoScreen> {
         nota: datos.nota,
         fecha: datos.fecha,
       );
+      if (AppServices.listo && Sesion.esFirebase && Sesion.uid == _uid) {
+        AppServices.sync.agendaModificada(_uid);
+      }
       final activo = await AvisosVisitas.actualizar(
         widget.repo,
         pedir: datos.fecha != null,
@@ -176,8 +179,10 @@ class _SeguimientoScreenState extends State<SeguimientoScreen> {
                                 : () => _editar(AccionVisita.cancelar),
                             child: const Text('Cancelar visita'),
                           ),
-                        const Text(
-                          'La agenda y las notas se guardan solo aquí. Indicar un responsable no le envía el caso.',
+                        Text(
+                          Sesion.esFirebase
+                              ? 'El respaldo incluye las notas. Indicar un responsable no le envía el caso.'
+                              : 'En modo demo la agenda solo se guarda en este teléfono.',
                         ),
                       ],
                     ),

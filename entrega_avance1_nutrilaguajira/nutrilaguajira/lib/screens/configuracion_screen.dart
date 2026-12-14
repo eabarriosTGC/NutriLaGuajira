@@ -72,7 +72,7 @@ class ConfiguracionScreen extends StatelessWidget {
                     style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
                   ),
                   subtitle: const Text(
-                    'Trae a este teléfono las fichas y evaluaciones ya '
+                    'Trae a este teléfono fichas, evaluaciones y agenda ya '
                     'sincronizadas de tu cuenta Firebase. La cuenta demo no '
                     'se sincroniza.',
                   ),

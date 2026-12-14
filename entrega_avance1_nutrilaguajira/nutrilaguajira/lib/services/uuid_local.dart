@@ -17,3 +17,8 @@ String generarUuidLocal([String prefijo = '']) {
   final base = '$marca-$buffer';
   return prefijo.isEmpty ? base : '$prefijo-$base';
 }
+
+/// Firestore pagina por ID. El prefijo mantiene el orden causal por ficha,
+/// aunque el teléfono cambie de hora o el envío se reintente días después.
+String uuidMovimiento(int orden) =>
+    "${orden.toString().padLeft(12, '0')}-${generarUuidLocal('mov')}";

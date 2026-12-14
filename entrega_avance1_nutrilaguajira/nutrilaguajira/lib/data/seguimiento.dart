@@ -96,7 +96,11 @@ extension AgendaLocal on Repositorio {
               (accion == AccionVisita.programar) != (activa == null))) {
         throw ArgumentError('Revisa los datos de la visita.');
       }
+      final orden = ((previa?['orden'] as int?) ?? 0) + 1;
       await tx.insert('seguimientos', {
+        'uuid': uuidMovimiento(orden),
+        'orden': orden,
+        'anterior_uuid': previa?['uuid'],
         'nino_id': ninoId,
         'autor_uid': uid,
         'accion': accion.name,

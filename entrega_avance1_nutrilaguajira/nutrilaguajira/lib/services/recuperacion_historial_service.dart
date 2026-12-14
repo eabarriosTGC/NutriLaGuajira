@@ -88,9 +88,9 @@ class FirestoreLectorHistorial implements LectorHistorialNube {
     final snapshot = await consulta.get(
       const GetOptions(source: Source.server),
     );
-    if (snapshot.metadata.isFromCache) {
+    if (snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) {
       throw StateError(
-        'Firestore devolvió una lectura desde caché. La recuperación exige '
+        'Firestore devolvió una lectura sin confirmar. La recuperación exige '
         'confirmación del servidor.',
       );
     }
@@ -121,6 +121,7 @@ class ResultadoRecuperacionHistorial {
     this.ninosInsertados = 0,
     this.ninosActualizados = 0,
     this.evaluacionesInsertadas = 0,
+    this.movimientosInsertados = 0,
     this.evaluacionesActualizadas = 0,
     this.conflictos = const <String>[],
     this.requierenRevision = const <String>[],
@@ -135,6 +136,7 @@ class ResultadoRecuperacionHistorial {
   final int ninosInsertados;
   final int ninosActualizados;
   final int evaluacionesInsertadas;
+  final int movimientosInsertados;
   final int evaluacionesActualizadas;
   final List<String> conflictos;
   final List<String> requierenRevision;
@@ -142,7 +144,7 @@ class ResultadoRecuperacionHistorial {
 
   int get ninos => ninosInsertados + ninosActualizados;
   int get evaluaciones => evaluacionesInsertadas + evaluacionesActualizadas;
-  int get total => ninos + evaluaciones;
+  int get total => ninos + evaluaciones + movimientosInsertados;
 
   bool get hayAdvertencias =>
       conflictos.isNotEmpty || requierenRevision.isNotEmpty;
@@ -150,8 +152,8 @@ class ResultadoRecuperacionHistorial {
 
 /// Recupera el historial de la cuenta Firebase activa hacia SQLite.
 ///
-/// Lee las colecciones propias por páginas y escribe cada página en una
-/// transacción. Nunca usa `idLocal` del origen, no crea alertas, no encola
+/// Lee las colecciones propias por páginas. La agenda se aplica en una sola
+/// transacción al terminar su lectura. Nunca usa `idLocal` del origen, no crea alertas, no encola
 /// subidas, no envía SMS y no modifica la última subida confirmada.
 class RecuperacionHistorialService {
   RecuperacionHistorialService({
@@ -223,6 +225,42 @@ class RecuperacionHistorialService {
           sesionCambiada: () => interrumpido = true,
         );
       }
+      if (ninos && !interrumpido && _lector.uid == uid) {
+        // No aplicar una cita si la página que trae su cancelación se pierde.
+        final agenda = <DocumentoAgenda>[];
+        Object? cursor;
+        do {
+          final pagina = await _lector.leerPagina(
+            rutaColeccion: 'promotores/$uid/seguimientos',
+            limite: _tamanoPagina,
+            cursor: cursor,
+          );
+          if (_lector.uid != uid) {
+            interrumpido = true;
+            break;
+          }
+          _contarOrigen(pagina, () => paginasServidor++, () => paginasCache++);
+          if (pagina.origen != OrigenLecturaRemota.servidor) {
+            throw StateError('La agenda requiere confirmación del servidor.');
+          }
+          agenda.addAll(
+            pagina.documentos.map((d) => (uuid: d.id, datos: d.datos)),
+          );
+          if (!pagina.tieneMas) break;
+          if (pagina.cursor == null ||
+              pagina.cursor == cursor ||
+              pagina.documentos.isEmpty) {
+            throw StateError('La agenda llegó incompleta.');
+          }
+          cursor = pagina.cursor;
+        } while (true);
+        if (!interrumpido && agenda.isNotEmpty) {
+          final resultado = await _repo.importarAgenda(uid, agenda);
+          acumulado.movimientosInsertados = resultado.insertados;
+          acumulado.conflictos.addAll(resultado.conflictos);
+          acumulado.requierenRevision.addAll(resultado.requierenRevision);
+        }
+      }
       if (_lector.uid != uid) interrumpido = true;
 
       final desdeServidor = paginasCache == 0 && paginasServidor > 0;
@@ -240,6 +278,7 @@ class RecuperacionHistorialService {
         ninosInsertados: acumulado.ninosInsertados,
         ninosActualizados: acumulado.ninosActualizados,
         evaluacionesInsertadas: acumulado.evaluacionesInsertadas,
+        movimientosInsertados: acumulado.movimientosInsertados,
         evaluacionesActualizadas: acumulado.evaluacionesActualizadas,
         conflictos: List<String>.unmodifiable(acumulado.conflictos),
         requierenRevision: List<String>.unmodifiable(
@@ -258,6 +297,7 @@ class RecuperacionHistorialService {
         ninosInsertados: acumulado.ninosInsertados,
         ninosActualizados: acumulado.ninosActualizados,
         evaluacionesInsertadas: acumulado.evaluacionesInsertadas,
+        movimientosInsertados: acumulado.movimientosInsertados,
         evaluacionesActualizadas: acumulado.evaluacionesActualizadas,
         conflictos: List<String>.unmodifiable(acumulado.conflictos),
         requierenRevision: List<String>.unmodifiable(
@@ -385,8 +425,8 @@ class RecuperacionHistorialService {
     required bool desdeServidor,
   }) {
     final base =
-        'Recuperadas ${acumulado.total} fichas/evaluaciones nuevas o '
-        'actualizadas.';
+        'Recuperados ${acumulado.total} registros nuevos o '
+        'actualizados.';
     final partes = <String>[base];
     if (!desdeServidor) {
       partes.add('La lectura no fue confirmada por el servidor.');
@@ -396,7 +436,7 @@ class RecuperacionHistorialService {
     }
     if (acumulado.conflictos.isNotEmpty) {
       partes.add(
-        '${acumulado.conflictos.length} cambio(s) local(es) pendiente(s) '
+        '${acumulado.conflictos.length} conflicto(s) con datos locales '
         'conservado(s).',
       );
     }
@@ -574,6 +614,7 @@ class _AcumuladoRecuperacion {
   int ninosInsertados = 0;
   int ninosActualizados = 0;
   int evaluacionesInsertadas = 0;
+  int movimientosInsertados = 0;
   int evaluacionesActualizadas = 0;
   final List<String> conflictos = <String>[];
   final List<String> requierenRevision = <String>[];
@@ -582,7 +623,8 @@ class _AcumuladoRecuperacion {
       ninosInsertados +
       ninosActualizados +
       evaluacionesInsertadas +
-      evaluacionesActualizadas;
+      evaluacionesActualizadas +
+      movimientosInsertados;
 
   void sumarNinos(ResultadoImportacionHistorial resultado) {
     ninosInsertados += resultado.insertados;

@@ -244,7 +244,7 @@ void main() {
 
       expect(find.text('Tamizajes esta semana'), findsOneWidget);
       expect(find.text('Casos Rojos detectados'), findsOneWidget);
-      expect(find.text('Alertas pendientes por sincronizar'), findsOneWidget);
+      expect(find.text('Registros pendientes por sincronizar'), findsOneWidget);
 
       expect(find.text('7'), findsOneWidget);
       expect(find.text('3'), findsOneWidget);

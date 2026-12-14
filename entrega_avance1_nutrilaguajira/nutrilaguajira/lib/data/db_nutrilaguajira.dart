@@ -27,7 +27,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 13;
+  static const int versionEsquema = 14;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -370,6 +370,36 @@ class DbNutriLaGuajira {
     if (oldVersion < 13) {
       await db.execute(_seguimientos);
       await db.execute(_indiceSeguimientos);
+    } else if (oldVersion == 13) {
+      // Copiar el diario en orden de inserción, sin modificar ID, dueño ni cita.
+      await db.execute('ALTER TABLE seguimientos RENAME TO diario_v13');
+      await db.execute('DROP INDEX IF EXISTS idx_seguimientos');
+      await db.execute(_seguimientos);
+      await db.execute(_indiceSeguimientos);
+      final filas = await db.query(
+        'diario_v13',
+        orderBy: 'autor_uid,nino_id,id',
+      );
+      String? anterior;
+      var orden = 0;
+      Object? autor, nino;
+      for (final fila in filas) {
+        if (autor != fila['autor_uid'] || nino != fila['nino_id']) {
+          autor = fila['autor_uid'];
+          nino = fila['nino_id'];
+          anterior = null;
+          orden = 0;
+        }
+        final uuid = uuidMovimiento(++orden);
+        await db.insert('seguimientos', {
+          ...fila,
+          'uuid': uuid,
+          'orden': orden,
+          'anterior_uuid': anterior,
+        });
+        anterior = uuid;
+      }
+      await db.execute('DROP TABLE diario_v13');
     }
   }
 
@@ -382,7 +412,12 @@ class DbNutriLaGuajira {
       responsable TEXT NOT NULL,
       nota TEXT NOT NULL,
       registrada TEXT NOT NULL,
-      proxima TEXT
+      proxima TEXT,
+      uuid TEXT NOT NULL UNIQUE,
+      anterior_uuid TEXT,
+      orden INTEGER NOT NULL,
+      sincronizado INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(autor_uid,nino_id,orden)
     )
   """;
   static const _indiceSeguimientos =
