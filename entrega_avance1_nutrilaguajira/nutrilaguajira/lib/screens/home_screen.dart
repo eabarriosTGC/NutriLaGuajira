@@ -15,6 +15,8 @@ import 'configuracion_screen.dart';
 import 'historial_screen.dart';
 import 'login_screen.dart';
 import 'jornada_screen.dart';
+import 'agenda_screen.dart';
+import '../services/avisos_visitas.dart';
 import 'mapa_riesgo_screen.dart';
 import 'recuperar_historial_screen.dart';
 import 'remisiones_screen.dart';
@@ -74,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _estadoSync.addListener(_alCambiarSync);
     _datos = _cargarDashboard();
     if (AppServices.listo) {
+      unawaited(AvisosVisitas.actualizar(AppServices.repo));
       unawaited(AppServices.sync.iniciar(autorUid: Sesion.uid));
     }
   }
@@ -166,6 +169,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } catch (_) {
       // Aunque falle la red o Firebase, la sesión local se cierra.
     }
+    await AvisosVisitas.actualizar(null);
     Sesion.cerrar();
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
@@ -236,6 +240,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           'sincronizaste con esta cuenta',
                       onTap: () =>
                           unawaited(_abrir(const RecuperarHistorialScreen())),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  if (_repo != null) ...[
+                    BotonMenu(
+                      icono: Icons.event_available_outlined,
+                      titulo: 'Agenda de visitas',
+                      descripcion:
+                          'Seguimientos pendientes, vencidos e intervenciones',
+                      onTap: () => _abrir(AgendaScreen(repo: _repo!)),
                     ),
                     const SizedBox(height: 14),
                   ],

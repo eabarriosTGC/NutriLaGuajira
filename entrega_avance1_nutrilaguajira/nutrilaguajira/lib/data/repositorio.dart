@@ -12,6 +12,8 @@ import 'models/remision.dart';
 import 'models/resumen_zona.dart';
 import '../services/uuid_local.dart';
 
+part 'seguimiento.dart';
+
 /// Resultado de importar una página del historial remoto.
 ///
 /// [conflictos] contiene registros que ya existían con cambios locales

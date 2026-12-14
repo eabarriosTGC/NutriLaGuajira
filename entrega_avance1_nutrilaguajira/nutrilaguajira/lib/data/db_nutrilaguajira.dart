@@ -27,7 +27,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 12;
+  static const int versionEsquema = 13;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -367,7 +367,26 @@ class DbNutriLaGuajira {
         );
       }
     }
+    if (oldVersion < 13) {
+      await db.execute(_seguimientos);
+      await db.execute(_indiceSeguimientos);
+    }
   }
+
+  static const _seguimientos = """
+    CREATE TABLE seguimientos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      nino_id INTEGER NOT NULL REFERENCES ninos(id),
+      autor_uid TEXT NOT NULL,
+      accion TEXT NOT NULL,
+      responsable TEXT NOT NULL,
+      nota TEXT NOT NULL,
+      registrada TEXT NOT NULL,
+      proxima TEXT
+    )
+  """;
+  static const _indiceSeguimientos =
+      'CREATE INDEX idx_seguimientos ON seguimientos(autor_uid,nino_id,id)';
 
   /// DDL de `alertas_pendientes`, compartido por `onCreate` y `onUpgrade`.
   static const String _crearTablaAlertas =
@@ -874,6 +893,8 @@ class DbNutriLaGuajira {
 
   Future<void> _onCreate(Database db, int version) async {
     const batch = <String>[
+      _seguimientos,
+      _indiceSeguimientos,
       '''
       CREATE TABLE $tablaUsuarios (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

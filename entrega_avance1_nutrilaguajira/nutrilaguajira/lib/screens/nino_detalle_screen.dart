@@ -12,6 +12,7 @@ import '../widgets/linea_tiempo_nino.dart';
 import '../widgets/progreso_nutricional.dart';
 import '../widgets/remisiones_widgets.dart';
 import 'evaluacion_form_screen.dart';
+import 'seguimiento_screen.dart';
 import 'evolucion_nino_screen.dart';
 import '../services/fechas.dart';
 
@@ -153,6 +154,16 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
                   onPressed: () => _nuevaMedicion(datos.nino),
                   icon: const Icon(Icons.add),
                   label: const Text('Nueva medición'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          SeguimientoScreen(repo: _repo, nino: datos.nino),
+                    ),
+                  ),
+                  icon: const Icon(Icons.event_note_outlined),
+                  label: const Text('Visitas e intervenciones'),
                 ),
                 if (datos.remisiones.isNotEmpty) ...[
                   const SizedBox(height: 16),
