@@ -1,4 +1,5 @@
 "use client";
+import Instituciones from "./Instituciones";
 import { entrar, consultar, Fallo } from "./firebase.mjs";
 import { LogOut, RefreshCw, LockKeyhole, CloudCheck } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
@@ -932,6 +933,9 @@ function Demo() {
   );
 }
 function Privado() {
+  const [ensayo, setEnsayo] = useState(false);
+  useEffect(() => setEnsayo(new URLSearchParams(location.search).get("ensayo") === "1"), []);
+  const [orgMode, setOrgMode] = useState(false);
   const [res, setRes] = useState(null),
     [error, setError] = useState(""),
     [cargando, setCargando] = useState(false),
@@ -944,6 +948,7 @@ function Privado() {
     pending.current = null;
     clearTimeout(timer.current);
     session.current = null;
+    setOrgMode(false);
     setRes(null);
     setError(msg);
     setCargando(false);
@@ -1004,6 +1009,10 @@ function Privado() {
       }
     }
   }
+  if (ensayo) return <main className="privado">
+    <div className="barra"><Logo /><a href="/">Salir del ensayo</a></div>
+    <Instituciones ensayo />
+  </main>;
   if (!res)
     return (
       <main className="acceso">
@@ -1050,8 +1059,9 @@ function Privado() {
               </button>
             </form>
             <small>
-              Solo lectura · La sesión se cierra a los 15 minutos. Las cuentas
+              Seguimiento personal de solo lectura. La sesión se cierra a los 15 minutos. Las cuentas
               demo del teléfono funcionan únicamente en la app.
+              <br /><a href="/?ensayo=1">Ensayar la gestión institucional con datos ficticios</a>
             </small>
           </div>
           <Paisaje />
@@ -1090,6 +1100,11 @@ function Privado() {
           Cerrar sesión
         </button>
       </div>
+      <nav className="org-nav" aria-label="Área de trabajo">
+        <button aria-pressed={!orgMode} onClick={() => setOrgMode(false)}>Mi seguimiento</button>
+        <button aria-pressed={orgMode} onClick={() => setOrgMode(true)}>Instituciones</button>
+      </nav>
+      {orgMode ? <Instituciones sesion={session.current} /> : <>
       <div className="intro">
         <div>
           <span className="seguro">
@@ -1190,6 +1205,7 @@ function Privado() {
         Solo aparecen los datos que esta cuenta ha sincronizado. No se incluyen
         registros de otras brigadas.
       </footer>
+      </>}
     </main>
   );
 }

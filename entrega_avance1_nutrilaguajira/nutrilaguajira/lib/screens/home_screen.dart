@@ -16,6 +16,7 @@ import 'historial_screen.dart';
 import 'login_screen.dart';
 import 'jornada_screen.dart';
 import 'agenda_screen.dart';
+import 'asignaciones_screen.dart';
 import '../services/avisos_visitas.dart';
 import 'mapa_riesgo_screen.dart';
 import 'recuperar_historial_screen.dart';
@@ -295,6 +296,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     onTap: () => _abrir(const RemisionesScreen()),
                   ),
                   const SizedBox(height: 14),
+                  if (Sesion.esFirebase) ...[
+                    BotonMenu(
+                      icono: Icons.groups_outlined,
+                      titulo: 'Asignaciones de brigada',
+                      descripcion: 'Consultar y confirmar casos con conexión',
+                      onTap: () => _abrir(const AsignacionesScreen()),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   BotonMenu(
                     icono: Icons.warning_amber,
                     titulo: 'Zonas en riesgo',

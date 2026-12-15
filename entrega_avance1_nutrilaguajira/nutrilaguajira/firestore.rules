@@ -196,6 +196,128 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Instituciones del piloto. El código identifica el espacio, no da permisos.
+    match /instituciones/{org} {
+      function fundador() {
+        return autenticado() && get(/databases/$(database)/documents/instituciones/$(org)).data.actor == request.auth.uid;
+      }
+      function miembro(uid) {
+        return get(/databases/$(database)/documents/instituciones/$(org)/miembros/$(uid)).data;
+      }
+      function conRol(roles) {
+        return autenticado() && miembro(request.auth.uid).estado == 'activo'
+          && miembro(request.auth.uid).rol in roles;
+      }
+      function coordina() {
+        return fundador() || conRol(['coordinacion']);
+      }
+      function pertenece() {
+        return fundador() || conRol(['campo','coordinacion','investigacion']);
+      }
+      function validaNombre(t) {
+        return t is string && t.size() >= 2 && t.size() <= 80;
+      }
+      function municipio(t) {
+        return t in ['Albania','Barrancas','Dibulla','Distracción','El Molino','Fonseca','Hatonuevo','La Jagua del Pilar','Maicao','Manaure','Riohacha','San Juan del Cesar','Uribia','Urumita','Villanueva'];
+      }
+      function registrado(tipo,id) {
+        let d = request.resource.data;
+        let log = getAfter(/databases/$(database)/documents/instituciones/$(org)/bitacora/$(d.evento)).data;
+        return autenticado() && d.actor == request.auth.uid && d.actualizado == request.time
+          && log.actor == d.actor && log.actualizado == request.time && log.tipo == tipo && log.objetivo == id;
+      }
+      function campos(lista) {
+        return request.resource.data.keys().hasOnly(lista.concat(['actor','evento','actualizado']));
+      }
+      allow create: if autenticado() && org.matches('[a-f0-9]{32}') && campos(['nombre','clase'])
+        && validaNombre(request.resource.data.nombre)
+        && request.resource.data.clase in ['Universidad','Fundación','IPS','Entidad territorial','Otra']
+        && registrado('institucion',org);
+      allow get: if pertenece();
+
+      match /miembros/{uid} {
+        function perfil() {
+          return campos(['nombre','estado','rol','brigada']) && validaNombre(request.resource.data.nombre)
+            && registrado('miembros',uid);
+        }
+        allow get: if autenticado() && (request.auth.uid == uid || coordina());
+        allow list: if coordina();
+        allow create: if autenticado() && request.auth.uid == uid && !fundador()
+          && request.resource.data.estado == 'solicitud' && request.resource.data.rol == 'campo'
+          && request.resource.data.brigada == '' && perfil();
+        allow update: if fundador() && perfil() && request.resource.data.nombre == resource.data.nombre
+          && request.resource.data.estado in ['activo','suspendido']
+          && request.resource.data.rol in ['coordinacion','campo','investigacion']
+          && (request.resource.data.brigada == '' ||
+             (request.resource.data.rol == 'campo' &&
+              get(/databases/$(database)/documents/instituciones/$(org)/brigadas/$(request.resource.data.brigada)).data.activa == true));
+      }
+
+      match /brigadas/{id} {
+        allow read: if coordina();
+        allow create,update: if coordina() && campos(['nombre','municipio','activa'])
+          && validaNombre(request.resource.data.nombre) && municipio(request.resource.data.municipio)
+          && request.resource.data.activa is bool && registrado('brigadas',id);
+      }
+
+      match /casos/{id} {
+        function propio() {
+          return conRol(['campo']) && resource.data.receptor == request.auth.uid
+            && resource.data.brigada == miembro(request.auth.uid).brigada;
+        }
+        function asignable() {
+          let d = request.resource.data;
+          let persona = miembro(d.receptor);
+          let grupo = get(/databases/$(database)/documents/instituciones/$(org)/brigadas/$(d.brigada)).data;
+          return persona.estado == 'activo' && persona.rol == 'campo' && persona.brigada == d.brigada
+            && grupo.activa == true && grupo.municipio == d.municipio;
+        }
+        allow read: if coordina() || propio();
+        allow create: if coordina() && id.matches('NG-[0-9]{4,10}')
+          && campos(['brigada','receptor','municipio','estado','creado'])
+          && request.resource.data.creado == request.time && request.resource.data.estado == 'asignado'
+          && asignable() && registrado('casos',id);
+        allow update: if registrado('casos',id) && (
+          (coordina() && resource.data.estado == 'asignado' && request.resource.data.estado == 'asignado'
+           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['receptor','brigada','municipio','actor','actualizado','evento'])
+           && asignable()) ||
+          (propio() && (
+            (resource.data.estado == 'asignado' && request.resource.data.estado == 'recibido'
+              && request.resource.data.recibido == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','recibido','actor','actualizado','evento'])) ||
+            (resource.data.estado == 'recibido' && request.resource.data.estado == 'cerrado'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','actor','actualizado','evento']))
+          ))
+        );
+      }
+
+      match /informes/{id} {
+        function grupo(n) { return n is int && n >= 10 && n % 10 == 0; }
+        allow read: if fundador() || conRol(['coordinacion','investigacion']);
+        allow create: if coordina() && campos(['abiertos','cerrados'])
+          && grupo(request.resource.data.abiertos) && grupo(request.resource.data.cerrados)
+          && registrado('informes',id);
+      }
+
+      match /bitacora/{ev} {
+        function coincide(p) {
+          let doc = getAfter(p).data;
+          return doc.evento == ev && doc.actor == request.auth.uid && doc.actualizado == request.time;
+        }
+        function vinculo(d) {
+          return (d.tipo == 'institucion' && d.objetivo == org && coincide(/databases/$(database)/documents/instituciones/$(org)))
+            || (d.tipo in ['miembros','casos','brigadas','informes'] && d.objetivo.matches('[A-Za-z0-9_-]{1,128}')
+              && coincide(/databases/$(database)/documents/instituciones/$(org)/$(d.tipo)/$(d.objetivo)))
+            || (d.tipo == 'acceso' && d.objetivo == org && pertenece());
+        }
+        allow read: if fundador();
+        allow create: if autenticado() && ev.matches('[a-f0-9]{32}')
+          && request.resource.data.keys().hasOnly(['actor','tipo','objetivo','actualizado'])
+          && request.resource.data.actor == request.auth.uid && request.resource.data.actualizado == request.time
+          && vinculo(request.resource.data);
+      }
+    }
+
     // Todo lo demás queda cerrado por defecto.
     match /{document=**} {
       allow read, write: if false;

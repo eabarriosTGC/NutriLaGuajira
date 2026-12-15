@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 // no recibe credenciales ni habilita el acceso a Firebase.
 const preview =
   process.env.VERCEL_ENV === "preview" &&
-  process.env.VERCEL_GIT_COMMIT_REF === "feat/panel-firebase";
+  ["feat/panel-firebase", "feat/gestion-institucional"].includes(
+    process.env.VERCEL_GIT_COMMIT_REF,
+  );
 let key = process.env.NUTRI_FIREBASE_WEB_KEY || "";
 if (preview && !key) {
   const config = JSON.parse(
