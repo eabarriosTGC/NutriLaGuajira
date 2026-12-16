@@ -46,6 +46,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           cd entrega_avance1_nutrilaguajira/nutrilaguajira
           flutter pub get
+          dart analyze lib/screens/asignaciones_screen.dart integration_test/uribia_test.dart
           flutter build apk --debug --target integration_test/uribia_test.dart --target-platform android-x64
       - uses: reactivecircus/android-emulator-runner@v2
         with:

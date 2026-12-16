@@ -36,7 +36,7 @@ class _AsignacionesState extends State<AsignacionesScreen> {
     ).join();
   }
 
-  Future<void> _consultar([_Caso? anterior, String? resultado]) async {
+  Future<void> _consultar([_Caso? anterior, String? resultadoVisita]) async {
     if (!_vigente || _ocupado) return;
     final org = _codigo.text.trim();
     setState(() {
@@ -91,7 +91,7 @@ class _AsignacionesState extends State<AsignacionesScreen> {
           }
           final acuse = actual['estado'] == 'asignado';
           final seguimiento = actual['estado'] == 'recibido';
-          if (seguimiento && resultado == null) {
+          if (seguimiento && resultadoVisita == null) {
             throw StateError('Falta el resultado');
           }
           tx.update(actual.reference, {
@@ -99,7 +99,7 @@ class _AsignacionesState extends State<AsignacionesScreen> {
             'evento': evento,
             'actualizado': sello,
             'estado': acuse ? 'recibido' : seguimiento ? 'seguido' : 'cerrado',
-            if (seguimiento) 'resultado': resultado,
+            if (seguimiento) 'resultado': resultadoVisita,
             if (seguimiento) 'seguimientoEn': sello,
             if (acuse) 'recibido': sello,
           });
