@@ -134,10 +134,23 @@ acuse.writes[0].updateTransforms.push({
 });
 assert.equal((await ana.post(":commit", acuse)).status, 200);
 assert.ok(!(await ana.post(":commit", acuse)).ok);
+const recibido = await leer();
+await denegado(ana.guardar(org, "casos", "NG-1234", { estado: "cerrado" }, recibido));
+const seguir = (resultado) => {
+  const body = lote("ana", org, "casos", "NG-1234", { estado: "seguido", resultado }, recibido);
+  body.writes[0].updateTransforms.push({ fieldPath: "seguimientoEn", setToServerValue: "REQUEST_TIME" });
+  return body;
+};
+assert.equal((await ana.post(":commit", seguir("Texto libre"))).status, 403);
+assert.equal((await ana.post(":commit", seguir("Visita realizada"))).status, 200);
+assert.ok(!(await ana.post(":commit", seguir("Sin contacto"))).ok);
+const revisado = (await coord.abrir(org)).casos[0];
+assert.equal(revisado.resultado, "Visita realizada");
+assert.ok(Date.parse(revisado.seguimientoEn) >= Date.parse(revisado.recibido));
 await ana.guardar(org, "casos", "NG-1234", { estado: "cerrado" }, await leer());
 await perfil("ana", { estado: "suspendido", brigada: "" });
 assert.equal((await ana.post(ruta)).status, 403);
 const d = await admin.abrir(org);
 assert.equal(indicadores(d.casos).cerrados, 1);
-assert.equal(d.bitacora.filter((x) => x.tipo === "casos").length, 3);
+assert.equal(d.bitacora.filter((x) => x.tipo === "casos").length, 4);
 console.log("OK permisos, suspensión, investigación, acuse, cierre y bitácora");

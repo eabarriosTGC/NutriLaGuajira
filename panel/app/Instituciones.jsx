@@ -16,6 +16,14 @@ import {
   agregado,
 } from "./instituciones.mjs";
 
+function demora(inicio, fin) {
+  const ms = Date.parse(fin) - Date.parse(inicio);
+  if (!Number.isFinite(ms) || ms < 0) return "Sin confirmar";
+  if (ms < 1000) return "menos de 1 s";
+  const s = Math.floor(ms / 1000);
+  return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s";
+}
+
 const municipios = Object.keys(mapa);
 const fecha = (s) =>
   new Date(s).toLocaleString("es-CO", {
@@ -161,7 +169,7 @@ function Resumen({ casos }) {
               "Gestiones cerradas",
             ],
             [
-              num.mediana === null ? "—" : Math.round(num.mediana) + " min",
+              num.mediana === null ? "—" : num.mediana < 1 ? "< 1 min" : Math.round(num.mediana) + " min",
               "Mediana hasta el acuse",
             ],
           ].map(([v, k]) => (
@@ -633,7 +641,13 @@ export default function Instituciones({ sesion, ensayo = false }) {
                       {d.miembros.find((p) => p.id === c.receptor)?.nombre} ·{" "}
                       {c.estado}
                     </span>
-                    <small>{fecha(c.creado)}</small>
+                    <small>Asignación · {fecha(c.creado)}</small>
+                    {c.recibido && <small>Acuse en {demora(c.creado, c.recibido)}</small>}
+                    {c.seguimientoEn && (
+                      <strong>
+                        {c.resultado} · {fecha(c.seguimientoEn)} · Seguimiento en {demora(c.creado, c.seguimientoEn)} desde la asignación
+                      </strong>
+                    )}
                     {c.estado === "asignado" && !!disponibles.length && (
                       <details>
                         <summary>Reasignar</summary>

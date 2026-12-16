@@ -285,7 +285,11 @@ service cloud.firestore {
             (resource.data.estado == 'asignado' && request.resource.data.estado == 'recibido'
               && request.resource.data.recibido == request.time
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','recibido','actor','actualizado','evento'])) ||
-            (resource.data.estado == 'recibido' && request.resource.data.estado == 'cerrado'
+            (resource.data.estado == 'recibido' && request.resource.data.estado == 'seguido'
+              && request.resource.data.seguimientoEn == request.time
+              && request.resource.data.resultado in ['Visita realizada','Contacto telefónico','Sin contacto']
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','seguimientoEn','resultado','actor','actualizado','evento'])) ||
+            (resource.data.estado == 'seguido' && request.resource.data.estado == 'cerrado'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','actor','actualizado','evento']))
           ))
         );

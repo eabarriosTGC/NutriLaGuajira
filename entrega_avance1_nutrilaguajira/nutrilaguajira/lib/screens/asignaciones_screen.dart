@@ -36,7 +36,7 @@ class _AsignacionesState extends State<AsignacionesScreen> {
     ).join();
   }
 
-  Future<void> _consultar([_Caso? anterior]) async {
+  Future<void> _consultar([_Caso? anterior, String? resultado]) async {
     if (!_vigente || _ocupado) return;
     final org = _codigo.text.trim();
     setState(() {
@@ -86,15 +86,21 @@ class _AsignacionesState extends State<AsignacionesScreen> {
           if (actual['receptor'] != _uid ||
               actual['brigada'] != equipo ||
               actual['evento'] != anterior['evento'] ||
-              !['asignado', 'recibido'].contains(actual['estado'])) {
+              !['asignado', 'recibido', 'seguido'].contains(actual['estado'])) {
             throw StateError('Cambio concurrente');
           }
           final acuse = actual['estado'] == 'asignado';
+          final seguimiento = actual['estado'] == 'recibido';
+          if (seguimiento && resultado == null) {
+            throw StateError('Falta el resultado');
+          }
           tx.update(actual.reference, {
             'actor': _uid,
             'evento': evento,
             'actualizado': sello,
-            'estado': acuse ? 'recibido' : 'cerrado',
+            'estado': acuse ? 'recibido' : seguimiento ? 'seguido' : 'cerrado',
+            if (seguimiento) 'resultado': resultado,
+            if (seguimiento) 'seguimientoEn': sello,
             if (acuse) 'recibido': sello,
           });
         }
@@ -130,6 +136,43 @@ class _AsignacionesState extends State<AsignacionesScreen> {
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }
+  }
+
+  Future<void> _seguimiento(_Caso caso) async {
+    final resultado = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: Text('Registrar seguimiento · ${caso.id}'),
+        children: [
+          for (final opcion in const [
+            'Visita realizada',
+            'Contacto telefónico',
+            'Sin contacto',
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, opcion),
+              child: Text(opcion),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (resultado == null || !_vigente) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Guardar seguimiento · ${caso.id}'),
+        content: Text('$resultado. La gestión seguirá abierta.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok == true && _vigente) await _consultar(caso, resultado);
   }
 
   Future<void> _accion(_Caso caso, String accion) async {
@@ -196,7 +239,14 @@ class _AsignacionesState extends State<AsignacionesScreen> {
                     children: [
                       Text(c.id, style: Theme.of(context).textTheme.titleLarge),
                       Text('${c["municipio"]} · ${c["estado"]}'),
-                      if (c['estado'] != 'cerrado')
+                      if (c.data()?['resultado'] != null)
+                        Text('Seguimiento · ${c["resultado"]}'),
+                      if (c['estado'] == 'recibido')
+                        FilledButton.tonal(
+                          onPressed: () => _seguimiento(c),
+                          child: const Text('Registrar seguimiento'),
+                        )
+                      else if (c['estado'] != 'cerrado')
                         FilledButton.tonal(
                           onPressed: () => _accion(
                             c,
