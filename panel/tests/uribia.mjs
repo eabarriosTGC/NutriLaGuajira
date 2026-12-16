@@ -86,7 +86,25 @@ try {
  await foto(p,'03-asignado');
  console.log('URIBIA_WEB NG-2401 asignado a Enfermera Ana');
  if(android){
-   execFileSync('flutter',['test','integration_test/uribia_test.dart','-d','emulator-5554','--dart-define=URIBIA_ORG='+org,'--dart-define=EMULATOR_HOST=127.0.0.1'],{cwd:'../entrega_avance1_nutrilaguajira/nutrilaguajira',stdio:'inherit'});
+   const {spawn} = await import('node:child_process');
+   const {createInterface} = await import('node:readline');
+   execFileSync('adb',['logcat','-c']);
+   const logs=spawn('adb',['logcat','-v','raw','flutter:I','*:S']);
+   const lector=createInterface({input:logs.stdout});
+   lector.on('line',line=>{
+     const paso=line.match(/URIBIA_ANDROID (asignado|recibido|seguimiento)/);
+     if(paso) {
+       try {
+         const bytes=execFileSync('adb',['exec-out','screencap','-p'],{maxBuffer:10000000});
+         if(bytes[0]===137) writeFileSync(carpeta+'/movil-'+paso[1]+'.png',bytes);
+       } catch { console.warn('Captura móvil no disponible'); }
+     }
+   });
+   try {
+   const prueba=spawn('flutter',['test','integration_test/uribia_test.dart','-d','emulator-5554','--dart-define=URIBIA_ORG='+org,'--dart-define=EMULATOR_HOST=127.0.0.1'],{cwd:'../entrega_avance1_nutrilaguajira/nutrilaguajira',stdio:'inherit'});
+   const status=await new Promise((resolve,reject)=>{prueba.on('exit',resolve);prueba.on('error',reject)});
+   assert.equal(status,0);
+   } finally {lector.close(); logs.kill()}
  }else{
    const url=local+'/instituciones/'+org+'/casos/NG-2401';
    const headers={Authorization:'Bearer '+campo.token,'Content-Type':'application/json'};

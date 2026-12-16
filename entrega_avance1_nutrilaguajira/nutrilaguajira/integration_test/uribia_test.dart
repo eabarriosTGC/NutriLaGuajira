@@ -47,15 +47,18 @@ void main() {
     await esperar('NG-2401');
     await esperar('Uribia · asignado');
     debugPrint('URIBIA_ANDROID asignado');
+    await t.pump(const Duration(seconds: 2));
     await tocar('Confirmar recepción');
     await tocar('Confirmar');
     await esperar('Uribia · recibido');
     debugPrint('URIBIA_ANDROID recibido');
+    await t.pump(const Duration(seconds: 2));
     await tocar('Registrar seguimiento');
     await tocar('Visita realizada');
     await tocar('Guardar');
     await esperar('Seguimiento · Visita realizada');
     await esperar('Cerrar gestión');
     debugPrint('URIBIA_ANDROID seguimiento confirmado');
+    await t.pump(const Duration(seconds: 2));
   });
 }
