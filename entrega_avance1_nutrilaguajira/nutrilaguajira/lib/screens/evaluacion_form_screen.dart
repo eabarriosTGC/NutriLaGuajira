@@ -92,7 +92,17 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
   }
 
   Future<void> _guardar() async {
-    if (!_formKey.currentState!.validate()) return;
+    final invalidos = _formKey.currentState!.validateGranularly();
+    if (invalidos.isNotEmpty) {
+      FocusScope.of(context).unfocus();
+      final campo = invalidos.first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && campo.mounted) {
+          Scrollable.ensureVisible(campo.context, alignment: 0.15);
+        }
+      });
+      return;
+    }
 
     if (!_edadValida) {
       _avisar(
@@ -210,226 +220,232 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
       body: SafeArea(
         child: Form(
           key: _formKey,
-          child: ListView(
+          // Mantener las mediciones montadas incluso al final de un control largo.
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
-            children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        nino.nombreCompleto,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${Edad.etiqueta(_edadMeses)} · ${nino.sexoEtiqueta} · '
-                        '${nino.comunidad}',
-                        style: TextStyle(color: esquema.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (!_edadValida) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: esquema.errorContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.block, color: esquema.onErrorContainer),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Este infante tiene ${Edad.etiqueta(_edadMeses)}: '
-                          'el tamizaje de este avance aplica solo de 0 a 59 '
-                          'meses.',
-                          style: TextStyle(color: esquema.onErrorContainer),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          nino.nombreCompleto,
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 20),
-              Text('Medidas', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 14),
-              TextFormField(
-                key: const Key('campo-peso'),
-                controller: _peso,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]')),
-                ],
-                decoration: const InputDecoration(
-                  labelText: 'Peso (kg) *',
-                  helperText: 'Entre 0.5 y 30 kg · use coma o punto',
-                  suffixText: 'kg',
-                ),
-                validator: Validadores.peso,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                key: const Key('campo-talla'),
-                controller: _talla,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]')),
-                ],
-                decoration: const InputDecoration(
-                  labelText: 'Talla (cm) *',
-                  helperText: 'Entre 30 y 130 cm',
-                  suffixText: 'cm',
-                ),
-                validator: Validadores.talla,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                key: const Key('campo-muac'),
-                controller: _muac,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]')),
-                ],
-                decoration: const InputDecoration(
-                  labelText: 'Perímetro braquial MUAC (cm) *',
-                  helperText:
-                      'Entre 5 y 25 cm · no aplica si es menor de 6 meses',
-                  suffixText: 'cm',
-                ),
-                validator: Validadores.muac,
-              ),
-              const SizedBox(height: 18),
-              Card(
-                child: SwitchListTile(
-                  value: _edema,
-                  onChanged: (valor) => setState(() => _edema = valor),
-                  title: const Text('Edema bilateral'),
-                  subtitle: const Text(
-                    'Hinchazón en ambos pies. Si está presente, el resultado '
-                    'siempre es ROJO.',
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Icon(Icons.schedule, color: esquema.primary),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Se registrará con la fecha y hora actual: '
-                          '${Fechas.conHora(_ahora)}',
+                        const SizedBox(height: 6),
+                        Text(
+                          '${Edad.etiqueta(_edadMeses)} · ${nino.sexoEtiqueta} · '
+                          '${nino.comunidad}',
                           style: TextStyle(color: esquema.onSurfaceVariant),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.my_location, color: esquema.primary),
-                          const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text(
-                              'Ubicación de la ranchería',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
+                if (!_edadValida) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: esquema.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.block, color: esquema.onErrorContainer),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Este infante tiene ${Edad.etiqueta(_edadMeses)}: '
+                            'el tamizaje de este avance aplica solo de 0 a 59 '
+                            'meses.',
+                            style: TextStyle(color: esquema.onErrorContainer),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        _coordenada == null
-                            ? 'Sin coordenadas. Pulse el botón para capturar '
-                                  'con GPS.'
-                            : 'Latitud ${_coordenada!.lat.toStringAsFixed(5)} · '
-                                  'Longitud ${_coordenada!.lng.toStringAsFixed(5)}',
-                        style: TextStyle(color: esquema.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        key: const Key('boton-gps'),
-                        onPressed: (_obteniendoGps || _guardando)
-                            ? null
-                            : _obtenerUbicacion,
-                        icon: _obteniendoGps
-                            ? const SizedBox(
-                                height: 18,
-                                width: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.gps_fixed),
-                        label: Text(
-                          _obteniendoGps
-                              ? 'Obteniendo ubicación...'
-                              : _coordenada == null
-                              ? 'Obtener ubicación'
-                              : 'Actualizar ubicación',
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                Text('Medidas', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 14),
+                TextFormField(
+                  key: const Key('campo-peso'),
+                  controller: _peso,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]')),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Peso (kg) *',
+                    helperText: 'Entre 0.5 y 30 kg · use coma o punto',
+                    suffixText: 'kg',
+                  ),
+                  validator: Validadores.peso,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  key: const Key('campo-talla'),
+                  controller: _talla,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]')),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Talla (cm) *',
+                    helperText: 'Entre 30 y 130 cm',
+                    suffixText: 'cm',
+                  ),
+                  validator: Validadores.talla,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  key: const Key('campo-muac'),
+                  controller: _muac,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]')),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Perímetro braquial MUAC (cm) *',
+                    helperText:
+                        'Entre 5 y 25 cm · no aplica si es menor de 6 meses',
+                    suffixText: 'cm',
+                  ),
+                  validator: Validadores.muac,
+                ),
+                const SizedBox(height: 18),
+                Card(
+                  child: SwitchListTile(
+                    value: _edema,
+                    onChanged: (valor) => setState(() => _edema = valor),
+                    title: const Text('Edema bilateral'),
+                    subtitle: const Text(
+                      'Hinchazón en ambos pies. Si está presente, el resultado '
+                      'siempre es ROJO.',
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              FormularioControl(
-                edad: _edadMeses,
-                inicial: _control,
-                onChanged: (v) => _control = v,
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                key: const Key('boton-calcular'),
-                onPressed: (_guardando || !_edadValida) ? null : _guardar,
-                icon: _guardando
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.calculate_outlined),
-                label: Text(
-                  _guardando ? 'Calculando...' : 'Calcular semáforo y guardar',
+                const SizedBox(height: 18),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        Icon(Icons.schedule, color: esquema.primary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Se registrará con la fecha y hora actual: '
+                            '${Fechas.conHora(_ahora)}',
+                            style: TextStyle(color: esquema.onSurfaceVariant),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton(
-                onPressed: _guardando
-                    ? null
-                    : () => Navigator.of(context).maybePop(),
-                child: const Text('Cancelar'),
-              ),
-            ],
+                const SizedBox(height: 18),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.my_location, color: esquema.primary),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'Ubicación de la ranchería',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          _coordenada == null
+                              ? 'Sin coordenadas. Pulse el botón para capturar '
+                                    'con GPS.'
+                              : 'Latitud ${_coordenada!.lat.toStringAsFixed(5)} · '
+                                    'Longitud ${_coordenada!.lng.toStringAsFixed(5)}',
+                          style: TextStyle(color: esquema.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          key: const Key('boton-gps'),
+                          onPressed: (_obteniendoGps || _guardando)
+                              ? null
+                              : _obtenerUbicacion,
+                          icon: _obteniendoGps
+                              ? const SizedBox(
+                                  height: 18,
+                                  width: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.gps_fixed),
+                          label: Text(
+                            _obteniendoGps
+                                ? 'Obteniendo ubicación...'
+                                : _coordenada == null
+                                ? 'Obtener ubicación'
+                                : 'Actualizar ubicación',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FormularioControl(
+                  edad: _edadMeses,
+                  inicial: _control,
+                  onChanged: (v) => _control = v,
+                ),
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  key: const Key('boton-calcular'),
+                  onPressed: (_guardando || !_edadValida) ? null : _guardar,
+                  icon: _guardando
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.calculate_outlined),
+                  label: Text(
+                    _guardando
+                        ? 'Calculando...'
+                        : 'Calcular semáforo y guardar',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: _guardando
+                      ? null
+                      : () => Navigator.of(context).maybePop(),
+                  child: const Text('Cancelar'),
+                ),
+              ],
+            ),
           ),
         ),
       ),

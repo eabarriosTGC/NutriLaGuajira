@@ -167,4 +167,32 @@ void main() {
     // El formulario sigue operativo y sin coordenadas.
     expect(find.textContaining('Sin coordenadas'), findsOneWidget);
   });
+  testWidgets(
+    'la valoración extensa conserva la validación de medidas fuera de vista',
+    (tester) async {
+      await montar(tester, crearNino(mesesDeEdad: 24));
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      Future<void> pulsar(Finder f) async {
+        await tester.ensureVisible(f);
+        await tester.pumpAndSettle();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await pulsar(find.byKey(const Key('modalidad-control')));
+      await pulsar(find.text('Valoración nutricional').last);
+      for (final titulo in [
+        'Signos físicos y de alarma',
+        'Alimentación de las últimas 24 horas',
+        'Plan y atención posterior',
+      ]) {
+        await pulsar(find.text(titulo));
+      }
+      await pulsar(find.byKey(botonKey));
+      expect(tester.takeException(), isNull);
+      expect(find.text('El peso es obligatorio'), findsOneWidget);
+      expect(find.text('El MUAC es obligatorio'), findsOneWidget);
+    },
+  );
 }

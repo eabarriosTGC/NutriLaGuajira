@@ -17,10 +17,7 @@ class FormularioControl extends StatefulWidget {
   State<FormularioControl> createState() => _FormularioControlState();
 }
 
-class _FormularioControlState extends State<FormularioControl>
-    with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
+class _FormularioControlState extends State<FormularioControl> {
   static const rapido = 'Tamizaje rápido';
   late String modo = widget.inicial?.datos['modalidad'] ?? rapido;
   late final datos = <String, String>{...?widget.inicial?.datos};
@@ -115,7 +112,6 @@ class _FormularioControlState extends State<FormularioControl>
   );
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
