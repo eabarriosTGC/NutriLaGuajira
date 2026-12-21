@@ -94,11 +94,29 @@ class _AsignacionesState extends State<AsignacionesScreen> {
           if (seguimiento && resultadoVisita == null) {
             throw StateError('Falta el resultado');
           }
+          final adicional =
+              actual['estado'] == 'seguido' && resultadoVisita != null;
+          if (adicional) {
+            tx.set(espacio.collection('controles').doc(evento), {
+              'caso': actual.id,
+              'resultado': resultadoVisita,
+              'actor': _uid,
+              'actualizado': sello,
+            });
+          }
           tx.update(actual.reference, {
             'actor': _uid,
             'evento': evento,
             'actualizado': sello,
-            'estado': acuse ? 'recibido' : seguimiento ? 'seguido' : 'cerrado',
+            'estado': acuse
+                ? 'recibido'
+                : seguimiento || adicional
+                ? 'seguido'
+                : 'cerrado',
+            if (adicional) 'ultimoResultado': resultadoVisita,
+            if (adicional)
+              'totalControles':
+                  (actual.data()?['totalControles'] as int? ?? 1) + 1,
             if (seguimiento) 'resultado': resultadoVisita,
             if (seguimiento) 'seguimientoEn': sello,
             if (acuse) 'recibido': sello,
@@ -160,15 +178,21 @@ class _AsignacionesState extends State<AsignacionesScreen> {
         ],
       ),
     );
-    if (resultado == null || !_vigente) return;
+    if (resultado == null || !mounted || !_vigente) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: Text('Guardar seguimiento · ${caso.id}'),
         content: Text('$resultado. La gestión seguirá abierta.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Guardar')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Guardar'),
+          ),
         ],
       ),
     );
@@ -241,6 +265,15 @@ class _AsignacionesState extends State<AsignacionesScreen> {
                       Text('${c["municipio"]} · ${c["estado"]}'),
                       if (c.data()?['resultado'] != null)
                         Text('Seguimiento · ${c["resultado"]}'),
+                      if (c.data()?['ultimoResultado'] != null)
+                        Text(
+                          'Control ${c["totalControles"]} · ${c["ultimoResultado"]}',
+                        ),
+                      if (c['estado'] == 'seguido')
+                        OutlinedButton(
+                          onPressed: () => _seguimiento(c),
+                          child: const Text('Añadir otro seguimiento'),
+                        ),
                       if (c['estado'] == 'recibido')
                         FilledButton.tonal(
                           onPressed: () => _seguimiento(c),

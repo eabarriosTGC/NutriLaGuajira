@@ -169,7 +169,11 @@ function Resumen({ casos }) {
               "Gestiones cerradas",
             ],
             [
-              num.mediana === null ? "—" : num.mediana < 1 ? "< 1 min" : Math.round(num.mediana) + " min",
+              num.mediana === null
+                ? "—"
+                : num.mediana < 1
+                  ? "< 1 min"
+                  : Math.round(num.mediana) + " min",
               "Mediana hasta el acuse",
             ],
           ].map(([v, k]) => (
@@ -642,11 +646,26 @@ export default function Instituciones({ sesion, ensayo = false }) {
                       {c.estado}
                     </span>
                     <small>Asignación · {fecha(c.creado)}</small>
-                    {c.recibido && <small>Acuse en {demora(c.creado, c.recibido)}</small>}
+                    {c.recibido && (
+                      <small>Acuse en {demora(c.creado, c.recibido)}</small>
+                    )}
                     {c.seguimientoEn && (
                       <strong>
-                        {c.resultado} · {fecha(c.seguimientoEn)} · Seguimiento en {demora(c.creado, c.seguimientoEn)} desde la asignación
+                        {c.resultado} · {fecha(c.seguimientoEn)} · Seguimiento
+                        en {demora(c.creado, c.seguimientoEn)} desde la
+                        asignación
                       </strong>
+                    )}
+                    {c.controles?.length > 0 && (
+                      <div>
+                        <b>Seguimientos posteriores</b>
+                        {c.controles.map((v, i) => (
+                          <p key={v.id}>
+                            Control {i + 2} · {v.resultado} ·{" "}
+                            {fecha(v.actualizado)}
+                          </p>
+                        ))}
+                      </div>
                     )}
                     {c.estado === "asignado" && !!disponibles.length && (
                       <details>

@@ -70,6 +70,28 @@ void main() {
     return sinBom.split('\r\n');
   }
 
+  test('Planilla ordena y continúa en otra fila sin perder la visita 13', () {
+    final filas = [
+      for (int i = 13; i > 0; i--)
+        evaluacion(
+          idEvaluacion: i,
+          fechaEvaluacion: DateTime(2026, 1, i),
+          nombres: '=prueba',
+        ),
+      evaluacion(idInfante: 2, fechaEvaluacion: DateTime(2024)),
+    ];
+    final csv = servicio.planilla(
+      filas,
+      ReporteFiltros(fechaInicio: DateTime(2026), fechaFin: DateTime(2027)),
+    );
+    final lineas = csv.split('\r\n');
+    expect(lineas, hasLength(3));
+    expect(lineas[1].split(','), hasLength(55));
+    expect(lineas[1], contains("'=prueba"));
+    expect(lineas[1].split(',')[7], contains('01/01/2026'));
+    expect(lineas[2].split(',')[7], contains('13/01/2026'));
+  });
+
   test('incluye el BOM UTF-8 al inicio (texto y bytes)', () {
     final csv = servicio.generar([evaluacion()], filtros());
 

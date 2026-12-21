@@ -1,3 +1,5 @@
+import 'control_nutricional.dart';
+
 /// Evaluacion antropometrica de un infante.
 ///
 /// [clasificacion] guarda la etiqueta legible (VERDE / AMARILLO / ROJO) y
@@ -28,6 +30,7 @@ class Evaluacion {
     this.updatedAt,
     this.autorUid,
     this.origen,
+    this.control,
   });
 
   final int? id;
@@ -48,6 +51,7 @@ class Evaluacion {
   final String clasificacion;
   final String color;
   final String observacion;
+  final ControlNutricional? control;
 
   /// Siempre false en el Avance 1: no hay sincronizacion (proximo sprint).
   final bool sincronizado;
@@ -99,6 +103,7 @@ class Evaluacion {
     'clasificacion': clasificacion,
     'color': color,
     'observacion': observacion,
+    if (control != null) 'control_nutricional': control!.json,
     'sincronizado': sincronizado ? 1 : 0,
     'lat': lat,
     'lng': lng,
@@ -124,6 +129,7 @@ class Evaluacion {
     clasificacion: clasificacion,
     color: color,
     observacion: observacion,
+    control: control,
     sincronizado: sincronizado,
     ninoNombre: ninoNombre,
     ninoUuid: ninoUuid,
@@ -150,6 +156,9 @@ class Evaluacion {
     zPesoEdad: (map['z_peso_edad'] as num?)?.toDouble(),
     clasificacion: map['clasificacion'] as String,
     color: map['color'] as String,
+    control: map['control_nutricional'] == null
+        ? null
+        : ControlNutricional.leer(map['control_nutricional']),
     observacion: (map['observacion'] as String?) ?? '',
     sincronizado: ((map['sincronizado'] as num?)?.toInt() ?? 0) == 1,
     ninoNombre: map['nino_nombre'] as String?,

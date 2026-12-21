@@ -265,6 +265,15 @@ service cloud.firestore {
           return conRol(['campo']) && resource.data.receptor == request.auth.uid
             && resource.data.brigada == miembro(request.auth.uid).brigada;
         }
+        function nuevoControl() {
+          let d = request.resource.data;
+          let extra = getAfter(/databases/$(database)/documents/instituciones/$(org)/controles/$(d.evento)).data;
+          return resource.data.estado == 'seguido' && d.estado == 'seguido'
+            && d.diff(resource.data).affectedKeys().hasOnly(['evento','actor','actualizado','ultimoResultado','totalControles'])
+            && d.totalControles == resource.data.get('totalControles',1) + 1
+            && extra.caso == id && extra.resultado == d.ultimoResultado
+            && extra.actor == request.auth.uid && extra.actualizado == request.time;
+        }
         function asignable() {
           let d = request.resource.data;
           let persona = miembro(d.receptor);
@@ -290,9 +299,29 @@ service cloud.firestore {
               && request.resource.data.resultado in ['Visita realizada','Contacto telefónico','Sin contacto']
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','seguimientoEn','resultado','actor','actualizado','evento'])) ||
             (resource.data.estado == 'seguido' && request.resource.data.estado == 'cerrado'
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','actor','actualizado','evento']))
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado','actor','actualizado','evento'])) ||
+            nuevoControl()
           ))
         );
+      }
+
+      // Un control adicional queda ligado al cambio y su evento de bitácora.
+      match /controles/{ev} {
+        function compatible() {
+          let d = request.resource.data;
+          let antes = get(/databases/$(database)/documents/instituciones/$(org)/casos/$(d.caso)).data;
+          let despues = getAfter(/databases/$(database)/documents/instituciones/$(org)/casos/$(d.caso)).data;
+          return antes.estado == 'seguido' && despues.estado == 'seguido'
+            && antes.receptor == request.auth.uid && despues.evento == ev
+            && despues.actualizado == request.time && despues.actor == d.actor;
+        }
+        allow read: if coordina();
+        allow create: if conRol(['campo']) && ev.matches('[a-f0-9]{32}')
+          && request.resource.data.keys().hasOnly(['caso','resultado','actor','actualizado'])
+          && request.resource.data.caso.matches('NG-[0-9]{4,10}')
+          && request.resource.data.actor == request.auth.uid && request.resource.data.actualizado == request.time
+          && request.resource.data.resultado in ['Visita realizada','Contacto telefónico','Sin contacto']
+          && compatible();
       }
 
       match /informes/{id} {

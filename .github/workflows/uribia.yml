@@ -2,7 +2,7 @@ name: Uribia
 on:
   push:
     paths-ignore: ['docs/**']
-    branches: ['feat/seguimiento-uribia']
+    branches: ['feat/seguimiento-uribia','feat/controles-nutricionales']
 permissions:
   contents: read
 jobs:
@@ -56,8 +56,17 @@ jobs:
             adb reverse tcp:9099 tcp:9099
             adb reverse tcp:8081 tcp:8081
             cd entrega_avance1_nutrilaguajira/nutrilaguajira && ../../panel/node_modules/.bin/firebase emulators:exec --only auth,firestore --config firebase.emuladores.json --project demo-nutrilaguajira "cd ../../panel && node tests/uribia.mjs --android"
+            cd entrega_avance1_nutrilaguajira/nutrilaguajira && ../../panel/node_modules/.bin/firebase emulators:exec --only auth,firestore --config firebase.emuladores.json --project demo-nutrilaguajira "flutter test integration_test/firebase_emulador_test.dart -d emulator-5554 --plain-name 'Recuperación real'"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: uribia
           path: panel/evidencia/
+      - name: Compilar aplicación de prueba para teléfono
+        working-directory: entrega_avance1_nutrilaguajira/nutrilaguajira
+        run: flutter build apk --debug --target lib/main.dart --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NutriLaGuajira-prueba-arm64
+          path: entrega_avance1_nutrilaguajira/nutrilaguajira/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error

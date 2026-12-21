@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data/models/evaluacion.dart';
+import '../data/models/control_nutricional.dart';
 import '../data/models/nino.dart';
 import '../data/repositorio.dart';
 import 'firebase_auth_service.dart';
@@ -547,7 +548,19 @@ class RecuperacionHistorialService {
       problemas.add('Evaluación $uuid incompleta: faltan campos obligatorios');
       return null;
     }
+    ControlNutricional? control;
+    if (datos['controlNutricional'] != null) {
+      try {
+        control = ControlNutricional.leer(datos['controlNutricional']);
+      } on FormatException {
+        problemas.add(
+          'Evaluación $uuid con control nutricional inválido. Requiere revisión.',
+        );
+        return null;
+      }
+    }
     return Evaluacion(
+      control: control,
       // La FK real la resuelve el repositorio por `ninoUuid` dentro de la
       // transacción. Este 0 nunca se persiste.
       ninoId: 0,

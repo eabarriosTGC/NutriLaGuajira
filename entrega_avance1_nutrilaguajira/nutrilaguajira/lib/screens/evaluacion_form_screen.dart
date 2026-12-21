@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../data/models/control_nutricional.dart';
+import '../widgets/formulario_control.dart';
+
 import 'package:flutter/services.dart';
 
 import '../app_services.dart';
@@ -40,6 +44,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
   final _talla = TextEditingController();
   final _muac = TextEditingController();
 
+  ControlNutricional? _control;
   bool _edema = false;
   bool _guardando = false;
   bool _obteniendoGps = false;
@@ -129,6 +134,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
         zPesoEdad: resultado.zPesoEdad,
         clasificacion: resultado.clasificacion.etiqueta,
         color: resultado.clasificacion.clave,
+        control: _control,
         observacion: resultado.observacion,
         // Datos de contexto para la pantalla de resultado (normalmente vienen
         // del JOIN con `ninos`; aqui el registro es nuevo, no pasó por SQL).
@@ -394,6 +400,12 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
                     ],
                   ),
                 ),
+              ),
+              const SizedBox(height: 16),
+              FormularioControl(
+                edad: _edadMeses,
+                inicial: _control,
+                onChanged: (v) => _control = v,
               ),
               const SizedBox(height: 24),
               FilledButton.icon(

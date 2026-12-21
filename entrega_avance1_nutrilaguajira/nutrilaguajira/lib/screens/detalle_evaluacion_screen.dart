@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../data/models/control_nutricional.dart';
+
 import '../app_services.dart';
 import '../data/models/evaluacion.dart';
 import '../data/repositorio.dart';
@@ -193,6 +195,23 @@ class DetalleEvaluacionScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
+            if (evaluacion.control case final control?)
+              Card(
+                child: ExpansionTile(
+                  title: Text(control.datos['modalidad']!),
+                  subtitle: const Text(
+                    'Control privado · No se incluye en la remisión',
+                  ),
+                  children: [
+                    for (final e in control.datos.entries)
+                      if (e.key != 'modalidad')
+                        ListTile(
+                          title: Text(ControlNutricional.etiquetas[e.key]!),
+                          subtitle: Text(e.value),
+                        ),
+                  ],
+                ),
+              ),
             RemisionEvaluacionCard(
               evaluacion: evaluacion,
               repo: repo,

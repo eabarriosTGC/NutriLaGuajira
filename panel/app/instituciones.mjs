@@ -141,13 +141,21 @@ export function conexion({ uid, token }, signal) {
       return rows.sort((a, b) => b.actualizado.localeCompare(a.actualizado));
     }
     const gestion = ["admin", "coordinacion"].includes(rol);
-    const [miembros, brigadas, casos, informes, bitacora] = await Promise.all([
-      gestion ? lista("miembros") : [],
-      gestion ? lista("brigadas") : [],
-      gestion ? lista("casos") : [],
-      rol !== "campo" ? lista("informes") : [],
-      rol === "admin" ? lista("bitacora") : [],
-    ]);
+    const [miembros, brigadas, casos, informes, bitacora, controles] =
+      await Promise.all([
+        gestion ? lista("miembros") : [],
+        gestion ? lista("brigadas") : [],
+        gestion ? lista("casos") : [],
+        rol !== "campo" ? lista("informes") : [],
+        rol === "admin" ? lista("bitacora") : [],
+        gestion ? lista("controles") : [],
+      ]);
+    const porCaso = new Map();
+    for (const item of controles) {
+      if (!porCaso.has(item.caso)) porCaso.set(item.caso, []);
+      porCaso.get(item.caso).push(item);
+    }
+    for (const c of casos) c.controles = (porCaso.get(c.id) || []).reverse();
     return { inst, rol, miembros, brigadas, casos, informes, bitacora };
   }
   return { abrir, guardar };

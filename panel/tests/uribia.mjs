@@ -135,8 +135,15 @@ try {
  assert.equal(resultado,'Visita realizada');
  assert.ok(acuseMs>=0&&seguimientoMs>=acuseMs);
  const eventos=(await conexion(admin).abrir(org)).bitacora.filter(e=>e.tipo==='casos'&&e.objetivo===id);
- assert.equal(eventos.length,3);
- const resumen={android,id,municipio,estado,resultado,creado,recibido,seguimientoEn,acuseMs,seguimientoMs,eventos:eventos.length};
+ assert.equal(eventos.length,android?4:3);
+ if(android){
+   assert.equal(datos.casos[0].controles.length,1);
+   assert.equal(datos.casos[0].controles[0].resultado,'Contacto telefónico');
+   await click(p,'Asignaciones');
+   await p.getByText(/Control 2 · Contacto telefónico/).waitFor();
+   await foto(p,'06-controles');
+ }
+ const resumen={android,id,municipio,estado,resultado,creado,recibido,seguimientoEn,acuseMs,seguimientoMs,eventos:eventos.length,controles:datos.casos[0].controles.map(v=>({resultado:v.resultado,fecha:v.actualizado}))};
  writeFileSync(carpeta+'/resultado.json',JSON.stringify(resumen,null,2));
  console.log('URIBIA_OK',JSON.stringify(resumen));
 } finally {await browser.close()}

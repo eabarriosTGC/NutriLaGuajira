@@ -135,22 +135,83 @@ acuse.writes[0].updateTransforms.push({
 assert.equal((await ana.post(":commit", acuse)).status, 200);
 assert.ok(!(await ana.post(":commit", acuse)).ok);
 const recibido = await leer();
-await denegado(ana.guardar(org, "casos", "NG-1234", { estado: "cerrado" }, recibido));
+await denegado(
+  ana.guardar(org, "casos", "NG-1234", { estado: "cerrado" }, recibido),
+);
 const seguir = (resultado) => {
-  const body = lote("ana", org, "casos", "NG-1234", { estado: "seguido", resultado }, recibido);
-  body.writes[0].updateTransforms.push({ fieldPath: "seguimientoEn", setToServerValue: "REQUEST_TIME" });
+  const body = lote(
+    "ana",
+    org,
+    "casos",
+    "NG-1234",
+    { estado: "seguido", resultado },
+    recibido,
+  );
+  body.writes[0].updateTransforms.push({
+    fieldPath: "seguimientoEn",
+    setToServerValue: "REQUEST_TIME",
+  });
   return body;
 };
 assert.equal((await ana.post(":commit", seguir("Texto libre"))).status, 403);
-assert.equal((await ana.post(":commit", seguir("Visita realizada"))).status, 200);
+assert.equal(
+  (await ana.post(":commit", seguir("Visita realizada"))).status,
+  200,
+);
 assert.ok(!(await ana.post(":commit", seguir("Sin contacto"))).ok);
 const revisado = (await coord.abrir(org)).casos[0];
 assert.equal(revisado.resultado, "Visita realizada");
 assert.ok(Date.parse(revisado.seguimientoEn) >= Date.parse(revisado.recibido));
+const nuevo = (version, resultado, totalControles = 2) => {
+  const body = lote(
+    "ana",
+    org,
+    "casos",
+    "NG-1234",
+    { ultimoResultado: resultado, totalControles },
+    version,
+  );
+  const id = body.writes[0].update.fields.evento.stringValue;
+  body.writes.push({
+    update: {
+      name: body.writes[1].update.name.replace("/bitacora/", "/controles/"),
+      fields: {
+        actor: { stringValue: "ana" },
+        caso: { stringValue: "NG-1234" },
+        resultado: { stringValue: resultado },
+      },
+    },
+    updateTransforms: [
+      { fieldPath: "actualizado", setToServerValue: "REQUEST_TIME" },
+    ],
+    currentDocument: { exists: false },
+  });
+  return body;
+};
+const version = await leer();
+const sinDetalle = nuevo(version, "Contacto telefónico");
+sinDetalle.writes.pop();
+assert.equal((await ana.post(":commit", sinDetalle)).status, 403);
+assert.equal((await ana.post(":commit", nuevo(version, "Libre"))).status, 403);
+const adicional = nuevo(version, "Contacto telefónico");
+assert.equal((await ana.post(":commit", adicional)).status, 200);
+assert.ok(!(await ana.post(":commit", adicional)).ok);
+const resumen = (await coord.abrir(org)).casos[0];
+assert.equal(resumen.controles.length, 1);
+assert.equal(resumen.controles[0].resultado, "Contacto telefónico");
+assert.equal(resumen.seguimientoEn, revisado.seguimientoEn);
+assert.equal(
+  (await inv.post("/instituciones/" + org + "/controles")).status,
+  403,
+);
 await ana.guardar(org, "casos", "NG-1234", { estado: "cerrado" }, await leer());
+assert.equal(
+  (await ana.post(":commit", nuevo(await leer(), "Sin contacto", 3))).status,
+  403,
+);
 await perfil("ana", { estado: "suspendido", brigada: "" });
 assert.equal((await ana.post(ruta)).status, 403);
 const d = await admin.abrir(org);
 assert.equal(indicadores(d.casos).cerrados, 1);
-assert.equal(d.bitacora.filter((x) => x.tipo === "casos").length, 4);
+assert.equal(d.bitacora.filter((x) => x.tipo === "casos").length, 5);
 console.log("OK permisos, suspensión, investigación, acuse, cierre y bitácora");

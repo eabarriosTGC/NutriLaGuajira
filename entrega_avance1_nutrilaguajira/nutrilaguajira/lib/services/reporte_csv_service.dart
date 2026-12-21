@@ -146,6 +146,65 @@ class ReporteCsvService {
     return bom + lineas.join(separador);
   }
 
+  /// Adaptación local de la hoja de controles. No comparte notas clínicas.
+  String planilla(List<EvaluacionReporte> filas, ReporteFiltros filtros) {
+    filtros.validar();
+    final grupos = <int, List<EvaluacionReporte>>{};
+    for (final e in filas.where(filtros.cumple)) {
+      (grupos[e.idInfante] ??= []).add(e);
+    }
+    String seguro(String s) =>
+        _escapar(RegExp(r'^\s*[=+@-]').hasMatch(s) ? "'$s" : s);
+    final lineas = [
+      [
+        'Ficha local',
+        'Nombres',
+        'Apellidos',
+        'Sexo',
+        'Nacimiento',
+        'Ranchería',
+        'Bloque',
+        for (int i = 1; i <= 12; i++) ...[
+          'Fecha $i',
+          'Peso kg $i',
+          'Talla cm $i',
+          'PB cm $i',
+        ],
+      ].join(','),
+    ];
+    for (final lista in grupos.values) {
+      lista.sort((a, b) {
+        final orden = a.fechaEvaluacion.compareTo(b.fechaEvaluacion);
+        return orden != 0 ? orden : a.idEvaluacion.compareTo(b.idEvaluacion);
+      });
+      final e = lista.first;
+      for (int i = 0; i < lista.length; i += 12) {
+        final fila = [
+          e.idInfante.toString(),
+          e.nombres,
+          e.apellidos,
+          e.sexo,
+          e.fechaNacimientoTexto,
+          e.rancheria,
+          (i ~/ 12 + 1).toString(),
+        ];
+        for (final v in lista.skip(i).take(12)) {
+          fila.addAll([
+            v.fechaEvaluacionTexto,
+            v.pesoKg.toString(),
+            v.tallaCm.toString(),
+            v.perimetroBraquialCm.toString(),
+          ]);
+        }
+        while (fila.length < 55) {
+          fila.add('');
+        }
+        lineas.add(fila.map(seguro).join(','));
+      }
+    }
+    return bom + lineas.join(separador);
+  }
+
   /// Bytes UTF-8 del CSV (el BOM ya viene incluido en el texto).
   List<int> generarBytes(
     List<EvaluacionReporte> evaluaciones,

@@ -379,6 +379,8 @@ class FirestoreStrategy implements SincronizacionStrategy {
       'clasificacion': evaluacion.clasificacion,
       'color': evaluacion.color,
       'observacion': evaluacion.observacion,
+      if (evaluacion.control != null)
+        'controlNutricional': evaluacion.control!.json,
       if (evaluacion.lat != null) 'lat': evaluacion.lat,
       if (evaluacion.lng != null) 'lng': evaluacion.lng,
       'alertaCritica': esCritica(evaluacion),

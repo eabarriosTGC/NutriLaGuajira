@@ -27,7 +27,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 14;
+  static const int versionEsquema = 15;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -400,6 +400,18 @@ class DbNutriLaGuajira {
         anterior = uuid;
       }
       await db.execute('DROP TABLE diario_v13');
+    }
+    if (oldVersion < 15) {
+      // Algunas bases parciales solo contienen el directorio de remisiones.
+      final columnas = await db.rawQuery(
+        'PRAGMA table_info($tablaEvaluaciones)',
+      );
+      if (columnas.isNotEmpty &&
+          !columnas.any((c) => c['name'] == 'control_nutricional')) {
+        await db.execute(
+          'ALTER TABLE $tablaEvaluaciones ADD COLUMN control_nutricional TEXT',
+        );
+      }
     }
   }
 
@@ -970,6 +982,7 @@ class DbNutriLaGuajira {
         clasificacion TEXT NOT NULL,
         color TEXT NOT NULL,
         observacion TEXT NOT NULL DEFAULT '',
+        control_nutricional TEXT,
         sincronizado INTEGER NOT NULL DEFAULT 0,
         lat REAL,
         lng REAL,

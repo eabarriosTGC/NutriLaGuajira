@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
+import 'package:nutrilaguajira/data/models/control_nutricional.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
 import 'package:nutrilaguajira/data/models/remision.dart';
 import 'package:nutrilaguajira/data/repositorio.dart';
@@ -352,6 +353,12 @@ void main() {
         clasificacion: clasificacion,
         color: color,
         observacion: 'Dato ficticio de integración.',
+        control: ControlNutricional.desde({
+          'modalidad': ControlNutricional.completa,
+          'agua': 'No',
+          'desayuno': 'Prueba privada',
+          'plan': 'Volver a valorar',
+        }),
         autorUid: nino.autorUid,
       ),
     );
@@ -772,6 +779,11 @@ void main() {
       expect(movimiento.nota, 'Contacto de prueba');
       final historialB = await repo.historial();
       expect(historialB, hasLength(2));
+      for (final visita in historialB) {
+        expect(visita.control?.datos['agua'], 'No');
+        expect(visita.control?.datos['desayuno'], 'Prueba privada');
+        expect(visita.control?.datos['plan'], 'Volver a valorar');
+      }
       expect(
         historialB.every((evaluacion) => evaluacion.ninoId == recuperado.id),
         isTrue,

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
+import 'package:nutrilaguajira/data/models/control_nutricional.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
 import 'package:nutrilaguajira/data/models/referencia_edad.dart';
 import 'package:nutrilaguajira/data/models/referencia_who.dart';
@@ -99,6 +100,11 @@ Evaluacion _evaluacionRemota({
   clasificacion: clasificacion,
   color: color,
   observacion: 'Evaluación remota ficticia.',
+  control: ControlNutricional.desde({
+    'modalidad': ControlNutricional.completa,
+    'plan': 'Revisar acuerdos',
+    'agua': 'No',
+  }),
   sincronizado: true,
   ninoUuid: ninoUuid,
   lat: 11.1,
@@ -230,6 +236,8 @@ void main() {
         (evaluacion) => evaluacion.uuid == 'eval-2',
       );
       expect(rojo.pesoKg, 8.8);
+      expect(rojo.control!.datos['plan'], 'Revisar acuerdos');
+      expect(rojo.control!.datos['agua'], 'No');
       expect(rojo.clasificacion, 'ROJO');
       expect(rojo.lat, 11.1);
 

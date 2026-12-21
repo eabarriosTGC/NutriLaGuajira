@@ -160,7 +160,7 @@ class _ReportesScreenState extends State<ReportesScreen> {
     return evaluaciones;
   }
 
-  Future<void> _generarCsv() async {
+  Future<void> _generarCsv({bool planilla = false}) async {
     final filtros = _construirFiltros();
     setState(() => _generando = true);
     File? archivo;
@@ -168,8 +168,12 @@ class _ReportesScreenState extends State<ReportesScreen> {
       final evaluaciones = await _preparar(filtros);
       if (evaluaciones == null) return;
 
-      final csv = _csv.generar(evaluaciones, filtros);
-      final nombre = ReporteCsvService.nombreSugerido(DateTime.now());
+      final csv = planilla
+          ? _csv.planilla(evaluaciones, filtros)
+          : _csv.generar(evaluaciones, filtros);
+      final nombre =
+          (planilla ? 'controles_' : '') +
+          ReporteCsvService.nombreSugerido(DateTime.now());
       archivo = await _csv.guardar(csv, nombre);
     } catch (error) {
       _avisar('No se pudo generar el archivo: $error');
@@ -501,6 +505,18 @@ class _ReportesScreenState extends State<ReportesScreen> {
                     )
                   : const Icon(Icons.table_view_outlined),
               label: Text(_generando ? 'Generando...' : 'Generar CSV'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const Key('planilla-controles'),
+              onPressed: (_generando || _generandoPdf)
+                  ? null
+                  : () => _generarCsv(planilla: true),
+              icon: const Icon(Icons.view_week_outlined),
+              label: const Text('Planilla de controles por niño · CSV'),
+            ),
+            const Text(
+              'Hasta 12 mediciones por fila. Incluye datos personales. Adaptación de trabajo para uso autorizado.',
             ),
             const SizedBox(height: 12),
             FilledButton.icon(

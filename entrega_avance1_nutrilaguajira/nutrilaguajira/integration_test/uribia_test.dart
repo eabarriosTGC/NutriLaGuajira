@@ -19,9 +19,9 @@ void main() {
       email: 'campo@uribia.invalid',
       password: 'solo-emulador-uribia',
     );
-    Sesion.aplicar(ResultadoAutenticacion(
-      exito: true, enLinea: true, uid: acceso.user!.uid,
-    ));
+    Sesion.aplicar(
+      ResultadoAutenticacion(exito: true, enLinea: true, uid: acceso.user!.uid),
+    );
     addTearDown(() async {
       Sesion.cerrar();
       await auth.signOut();
@@ -34,6 +34,7 @@ void main() {
       }
       expect(find.text(texto), findsOneWidget);
     }
+
     Future<void> tocar(String texto) async {
       await esperar(texto);
       final f = find.text(texto);
@@ -42,6 +43,7 @@ void main() {
       await t.tap(f);
       await t.pump(const Duration(milliseconds: 500));
     }
+
     await t.enterText(find.byType(TextField), org);
     await tocar('Consultar mis casos');
     await esperar('NG-2401');
@@ -59,6 +61,12 @@ void main() {
     await esperar('Seguimiento · Visita realizada');
     await esperar('Cerrar gestión');
     debugPrint('URIBIA_ANDROID seguimiento confirmado');
+    await tocar('Añadir otro seguimiento');
+    await tocar('Contacto telefónico');
+    await tocar('Guardar');
+    await esperar('Control 2 · Contacto telefónico');
+    await esperar('Seguimiento · Visita realizada');
+    debugPrint('URIBIA_ANDROID segundo control confirmado');
     await t.pump(const Duration(seconds: 2));
   });
 }
