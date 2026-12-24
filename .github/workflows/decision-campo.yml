@@ -37,6 +37,10 @@ jobs:
       - if: always()
         run: flutter test --no-pub -r expanded
 
+      - name: Ensayo de revisión con claves públicas ficticias solo para tests
+        run: |
+          flutter test --no-pub -r expanded test/gestion_test.dart --plain-name 'Supervisor decide' --dart-define=ENSAYO_FIRMA=true --dart-define='SUPERVISION_JSON={"Ensayo":{"Prueba":{"uid":"luis","publica":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg="}}}'
+
   proteccion:
     if: github.ref_name == 'feat/proteccion-territorial' && !contains(github.event.head_commit.message, '[solo-dart]')
     runs-on: ubuntu-latest

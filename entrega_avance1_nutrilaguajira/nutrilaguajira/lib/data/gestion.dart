@@ -21,10 +21,12 @@ const accionesGestion = [
 
 class Gestion {
   Gestion(Map<String, Object?> r)
-    : solicitud=r['solicitud'] as String?,
-      politica=r['politica'] as String?,
-      revisionHasta=r['revision_hasta']==null?null:DateTime.fromMillisecondsSinceEpoch(r['revision_hasta'] as int),
-      revisionMinutos=r['revision_minutos'] as int?,
+    : solicitud = r['solicitud'] as String?,
+      politica = r['politica'] as String?,
+      revisionHasta = r['revision_hasta'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(r['revision_hasta'] as int),
+      revisionMinutos = r['revision_minutos'] as int?,
       regla = r['regla'] as String? ?? 'Histórica sin versión',
       nivel = r['nivel'] as String? ?? 'sin nivel',
       institucion = r['institucion'] as String?,
@@ -48,15 +50,30 @@ class Gestion {
       accion = r['accion'] as String?,
       revision = r['revision'] as int,
       evaluacion = r['evaluacion'] as int?;
-  final String? politica,solicitud;
+  final String? politica, solicitud;
   final DateTime? revisionHasta;
   final int? revisionMinutos;
-  Supervisor? get supervisor=>Supervisor.para(institucion,territorio,autor);
-  String get reto{
-    final tipo=solicitud=='Solicitar no aplica'?'EXCLUSION':'CIERRE';
-    final huella=sha256.convert(utf8.encode(jsonEncode([id,autor,institucion,territorio,solicitud,fase,revision,regla,inicio.millisecondsSinceEpoch])));
+  Supervisor? get supervisor => Supervisor.para(institucion, territorio, autor);
+  String get reto {
+    final tipo = solicitud == 'Solicitar no aplica' ? 'EXCLUSION' : 'CIERRE';
+    final huella = sha256.convert(
+      utf8.encode(
+        jsonEncode([
+          id,
+          autor,
+          institucion,
+          territorio,
+          solicitud,
+          fase,
+          revision,
+          regla,
+          inicio.millisecondsSinceEpoch,
+        ]),
+      ),
+    );
     return 'NLG1-$tipo-$huella';
   }
+
   final String regla, nivel;
   final String? institucion, territorio, destino;
   final List<int?> plazos;
@@ -95,10 +112,15 @@ class Gestion {
   bool get sinGestion => accion == null || accion == 'SMS preparado';
   bool vencida(DateTime ahora) {
     final t = proximo ?? (sinGestion ? limite : null);
-    return activa && ((t!=null&&!ahora.isBefore(t))||(revisar&&revisionHasta!=null&&!ahora.isBefore(revisionHasta!)));
+    return activa &&
+        ((t != null && !ahora.isBefore(t)) ||
+            (revisar &&
+                revisionHasta != null &&
+                !ahora.isBefore(revisionHasta!)));
   }
 
-  bool retraso(DateTime ahora) => activa && proximo != null && !ahora.isBefore(proximo!);
+  bool retraso(DateTime ahora) =>
+      activa && proximo != null && !ahora.isBefore(proximo!);
   List<String> get opciones => !activa
       ? []
       : [
@@ -172,8 +194,8 @@ extension GestionLocal on Repositorio {
         'regla': regla,
         'nivel': nivel,
         'institucion': ruta?.institucion,
-        'politica':ruta?.politica,
-        'revision_minutos':ruta?.revision,
+        'politica': ruta?.politica,
+        'revision_minutos': ruta?.revision,
         'territorio': ninos.single['comunidad'],
         'destino': ruta?.telefono,
         'notificar': meta(0),
@@ -242,15 +264,20 @@ extension GestionLocal on Repositorio {
     await (await _base).transaction((tx) async {
       _exigir(g.autor);
       final solicitud = accion.startsWith('Solicitar ');
-      final ahora=DateTime.now();
+      final ahora = DateTime.now();
       final cambio = fasesGestion.contains(accion) && !solicitud;
       final n = await tx.update(
         'gestiones',
         {
           if (cambio) 'fase': accion,
           if (solicitud) 'revision_pendiente': 1,
-          if(solicitud)'solicitud':accion,
-          if(solicitud)'revision_hasta':g.revisionMinutos==null?null:ahora.add(Duration(minutes:g.revisionMinutos!)).millisecondsSinceEpoch,
+          if (solicitud) 'solicitud': accion,
+          if (solicitud)
+            'revision_hasta': g.revisionMinutos == null
+                ? null
+                : ahora
+                      .add(Duration(minutes: g.revisionMinutos!))
+                      .millisecondsSinceEpoch,
           if (accion != 'SMS preparado' || g.sinGestion) 'accion': accion,
           'revision': g.revision + 1,
         },
@@ -267,27 +294,68 @@ extension GestionLocal on Repositorio {
       });
     });
   }
-  Future<void> _evento(Transaction tx,Map<String,Object?> datos)async{
-    final origen=(await tx.query('identidad_cola')).single['origen'];
-    final ultimo=await tx.query('eventos_gestion',columns:['evento'],where:'gestion=? AND autor=?',whereArgs:[datos['gestion'],datos['autor']],orderBy:'id DESC',limit:1);
-    await tx.insert('eventos_gestion',{...datos,'evento':generarUuidLocal('evt'),'dispositivo':origen,'padre':ultimo.isEmpty?null:ultimo.single['evento'],'responsable':datos['responsable']??datos['autor']});
+
+  Future<void> _evento(Transaction tx, Map<String, Object?> datos) async {
+    final origen = (await tx.query('identidad_cola')).single['origen'];
+    final ultimo = await tx.query(
+      'eventos_gestion',
+      columns: ['evento'],
+      where: 'gestion=? AND autor=?',
+      whereArgs: [datos['gestion'], datos['autor']],
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    await tx.insert('eventos_gestion', {
+      ...datos,
+      'evento': generarUuidLocal('evt'),
+      'dispositivo': origen,
+      'padre': ultimo.isEmpty ? null : ultimo.single['evento'],
+      'responsable': datos['responsable'] ?? datos['autor'],
+    });
   }
 
-  Future<void> revisarSolicitud(Gestion solicitada,String respuesta)async{
+  Future<void> revisarSolicitud(Gestion solicitada, String respuesta) async {
     _exigir(solicitada.autor);
-    await (await _base).transaction((tx)async{
-      final fila=(await tx.rawQuery('SELECT g.*,n.nombres FROM gestiones g JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor WHERE g.id=? AND g.autor=? AND g.revision=?',[solicitada.id,solicitada.autor,solicitada.revision])).single;
-      final g=Gestion(fila);
-      final supervisor=g.supervisor;
-      if(!g.activa||!g.revisar||g.solicitud==null||supervisor==null)throw StateError('Sin revisión autorizada');
-      final resultado=await supervisor.validar(g.reto,respuesta);
+    await (await _base).transaction((tx) async {
+      final fila = (await tx.rawQuery(
+        'SELECT g.*,n.nombres FROM gestiones g JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor WHERE g.id=? AND g.autor=? AND g.revision=?',
+        [solicitada.id, solicitada.autor, solicitada.revision],
+      )).single;
+      final g = Gestion(fila);
+      final supervisor = g.supervisor;
+      if (!g.activa || !g.revisar || g.solicitud == null || supervisor == null) {
+        throw StateError('Sin revisión autorizada');
+      }
+      final resultado = await supervisor.validar(g.reto, respuesta);
       _exigir(g.autor);
-      final exclusion=g.solicitud=='Solicitar no aplica';
-      if(resultado.aprobar&&g.fase!=(exclusion?'Detectada':'Atendida'))throw StateError('Fase incompatible');
-      final fase=exclusion?'No aplica':'Cerrada';
-      final accion=resultado.aprobar?fase:'Solicitud rechazada';
-      await tx.update('gestiones',{'fase':resultado.aprobar?fase:g.fase,'accion':accion,'revision':g.revision+1,'revision_pendiente':0,'solicitud':null,'revision_hasta':null},where:'id=? AND autor=?',whereArgs:[g.id,g.autor]);
-      await _evento(tx,{'gestion':g.id,'autor':g.autor,'instante':DateTime.now().millisecondsSinceEpoch,'accion':accion,'evidencia':resultado.motivo,'responsable':supervisor.uid,'firma':respuesta});
+      final exclusion = g.solicitud == 'Solicitar no aplica';
+      if (resultado.aprobar && g.fase != (exclusion ? 'Detectada' : 'Atendida')) {
+        throw StateError('Fase incompatible');
+      }
+      final fase = exclusion ? 'No aplica' : 'Cerrada';
+      final accion = resultado.aprobar ? fase : 'Solicitud rechazada';
+      await tx.update(
+        'gestiones',
+        {
+          'fase': resultado.aprobar ? fase : g.fase,
+          'accion': accion,
+          'revision': g.revision + 1,
+          'revision_pendiente': 0,
+          'solicitud': null,
+          'revision_hasta': null,
+        },
+        where: 'id=? AND autor=?',
+        whereArgs: [g.id, g.autor],
+      );
+      await _evento(tx, {
+        'gestion': g.id,
+        'autor': g.autor,
+        'instante': DateTime.now().millisecondsSinceEpoch,
+        'accion': accion,
+        'evidencia': resultado.motivo,
+        'responsable': supervisor.uid,
+        'firma': respuesta,
+      });
       _exigir(g.autor);
     });
   }

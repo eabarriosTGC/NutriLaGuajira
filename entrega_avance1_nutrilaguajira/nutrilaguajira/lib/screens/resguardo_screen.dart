@@ -1,3 +1,4 @@
+import '../services/conciliacion.dart';
 import 'package:file_selector/file_selector.dart' as archivos;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -17,12 +18,30 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
   bool ocupado = false;
   String mensaje = '';
   Map<String, dynamic>? datos;
+  final comparacion=<String,String>{};
+
+  Future<void> comparar(Map<String,dynamic> copia)async{
+    final locales={for(final g in await widget.repo.gestiones(widget.uid))g.id:g};
+    final eventos=<String,List<Map<String,Object?>>>{};
+    for(final r in copia['eventos'] as List){
+      final fila=Map<String,Object?>.from(r);
+      eventos.putIfAbsent(fila['gestion'] as String,()=>[]).add(fila);
+    }
+    for(final r in copia['gestiones'] as List){
+      final g=Gestion(Map<String,Object?>.from(r));
+      final local=locales[g.id];
+      final unidos=Conciliacion.unir(widget.uid,g.id,local==null?[]:await widget.repo.eventosGestion(local),eventos[g.id]??[]);
+      final estado=unidos.conflicto??'Fase derivada · ${unidos.fase}';
+      comparacion[g.id]='${local==null?"Solo en archivo":"Comparación local"} · ${unidos.eventos.length} eventos · $estado';
+    }
+  }
   bool get vigente => mounted && widget.repo.autorActual == widget.uid;
   Future<void> ejecutar(bool crear) async {
     if (!vigente || ocupado) return;
     setState(() {
       ocupado = true;
       mensaje = '';
+      comparacion.clear();
       datos = null;
     });
     try {
@@ -98,11 +117,13 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
           ),
         );
         if (!vigente || ok != true) return;
-        datos = await widget.repo.consultarResguardo(
+        final abierta = await widget.repo.consultarResguardo(
           widget.uid,
           await archivo.readAsBytes(),
           codigo,
         );
+        await comparar(abierta);
+        if(vigente)datos=abierta;
       }
     } catch (_) {
       mensaje = crear
@@ -161,6 +182,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
       '${g.motivo} · ${g.descripcion} · ${g.regla} · preliminar${g.revisar ? " · revisar" : ""}${g.fueraTabla ? " · sin clasificación válida" : ""}',
     ),
     children: [
+      Text(comparacion[g.id]??'Pendiente de comparación'),
       Text('Detección · ${Fechas.conHora(g.inicio)}'),
       if (g.proximo != null) Text('${g.meta} · ${Fechas.conHora(g.proximo!)}'),
       for (final e in eventos)

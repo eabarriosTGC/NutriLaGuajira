@@ -124,27 +124,54 @@ class _GestionScreenState extends State<GestionScreen> {
     }
   }
 
-  Future<void> revisar(Gestion g)async{
-    if(ocupado||widget.repo.autorActual!=widget.uid)return;
-    String respuesta='';
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      scrollable:true,title:Text(g.solicitud!),
-      content:Column(children:[
-        const Text('El supervisor debe comprobar el historial y firmar este reto en su equipo. Nunca introduzcas la clave privada.'),
-        SelectableText(g.reto),
-        TextField(onChanged:(v)=>respuesta=v.trim(),autocorrect:false,enableSuggestions:false,decoration:const InputDecoration(labelText:'Respuesta firmada')),
-      ]),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Verificar y aplicar'))],
-    ));
-    if(!mounted||ok!=true||ocupado)return;
-    setState(()=>ocupado=true);
-    try{
-      await widget.repo.revisarSolicitud(g,respuesta);
+  Future<void> revisar(Gestion g) async {
+    if (ocupado || widget.repo.autorActual != widget.uid) return;
+    String respuesta = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(g.solicitud!),
+        content: Column(
+          children: [
+            const Text(
+              'El supervisor debe comprobar el historial y firmar este reto en su equipo. Nunca introduzcas la clave privada.',
+            ),
+            SelectableText(g.reto),
+            TextField(
+              onChanged: (v) => respuesta = v.trim(),
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(labelText: 'Respuesta firmada'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Verificar y aplicar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || ok != true || ocupado) return;
+    setState(() => ocupado = true);
+    try {
+      await widget.repo.revisarSolicitud(g, respuesta);
       aviso('Decisión registrada en el historial.');
-    }catch(_){
+    } catch (_) {
       aviso('No se aplicó la decisión. Revisa firma, solicitud y fase.');
-    }finally{
-      if(mounted){setState((){ocupado=false;datos=widget.repo.gestiones(widget.uid);});}
+    } finally {
+      if (mounted) {
+        setState(() {
+          ocupado = false;
+          datos = widget.repo.gestiones(widget.uid);
+        });
+      }
     }
   }
 
@@ -291,8 +318,20 @@ class _GestionScreenState extends State<GestionScreen> {
                   value: historial,
                   onChanged: (v) => setState(() => historial = v),
                 ),
-              if(!widget.uid.startsWith('local:')&&s.data!.isNotEmpty)
-                ListTile(leading:const Icon(Icons.lock_outline),title:const Text('Antes de salir y al terminar la jornada'),subtitle:const Text('Guarda una copia fuera del teléfono y la clave por separado. Comprueba que abra.'),onTap:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>ResguardoScreen(widget.repo,widget.uid)))),
+              if (!widget.uid.startsWith('local:') && s.data!.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.lock_outline),
+                  title: const Text('Antes de salir y al terminar la jornada'),
+                  subtitle: const Text(
+                    'Guarda una copia fuera del teléfono y la clave por separado. Comprueba que abra.',
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => ResguardoScreen(widget.repo, widget.uid),
+                    ),
+                  ),
+                ),
               if (lista.isEmpty) const Text('No hay alertas en esta vista.'),
               for (final g in lista)
                 Card(
@@ -304,10 +343,17 @@ class _GestionScreenState extends State<GestionScreen> {
                         if (g.evaluacion == null) 'Borrador sin evaluación',
                         g.descripcion,
                         g.codigo,
-                        if(g.activa&&g.destino==null)'Sin destinatario · contacta a coordinación por el canal acordado',
-                        if(g.revisar)g.supervisor==null||g.solicitud==null?'Sin revisor disponible':'Revisión independiente pendiente',
-                        if(g.revisar&&g.revisionHasta==null)'Sin plazo de revisión',
-                        if(g.revisar&&g.revisionHasta!=null)DateTime.now().isBefore(g.revisionHasta!)?'Revisar antes de ${Fechas.conHora(g.revisionHasta!)}':'Revisión vencida',
+                        if (g.activa && g.destino == null) 'Sin destinatario · contacta a coordinación por el canal acordado',
+                        if (g.revisar)
+                          g.supervisor == null || g.solicitud == null
+                              ? 'Sin revisor disponible'
+                              : 'Revisión independiente pendiente',
+                        if (g.revisar && g.revisionHasta == null)
+                          'Sin plazo de revisión',
+                        if (g.revisar && g.revisionHasta != null)
+                          DateTime.now().isBefore(g.revisionHasta!)
+                              ? 'Revisar antes de ${Fechas.conHora(g.revisionHasta!)}'
+                              : 'Revisión vencida',
                         if (g.fueraTabla)
                           'Sin clasificación válida · fuera de tabla',
                         if (g.regla.endsWith('.v1')) 'Preliminar · ${g.nivel}',
@@ -321,8 +367,16 @@ class _GestionScreenState extends State<GestionScreen> {
                     childrenPadding: const EdgeInsets.all(12),
                     children: [
                       Text('Detección · ${Fechas.conHora(g.inicio)}'),
-                      if(g.activa&&g.revisar&&g.solicitud!=null&&g.supervisor!=null)
-                        OutlinedButton(onPressed:ocupado?null:()=>revisar(g),child:const Text('Revisión con firma del supervisor')),
+                      if (g.activa &&
+                          g.revisar &&
+                          g.solicitud != null &&
+                          g.supervisor != null)
+                        OutlinedButton(
+                          onPressed: ocupado ? null : () => revisar(g),
+                          child: const Text(
+                            'Revisión con firma del supervisor',
+                          ),
+                        ),
                       Text('Regla · ${g.regla}'),
                       if (g.activa && g.destino == null)
                         const Text(
@@ -373,7 +427,7 @@ class _GestionScreenState extends State<GestionScreen> {
                                     '${e["accion"]} · ${Fechas.conHora(DateTime.fromMillisecondsSinceEpoch(e["instante"] as int))}',
                                   ),
                                   subtitle: Text(
-                                    '${e["evidencia"]}\nResponsable · ${e["responsable"]??e["autor"]}',
+                                    '${e["evidencia"]}\nResponsable · ${e["responsable"] ?? e["autor"]}',
                                   ),
                                 ),
                             ],
