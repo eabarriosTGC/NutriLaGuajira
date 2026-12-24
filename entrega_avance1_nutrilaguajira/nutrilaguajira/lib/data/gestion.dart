@@ -21,7 +21,8 @@ const accionesGestion = [
 
 class Gestion {
   Gestion(Map<String, Object?> r)
-    : solicitud = r['solicitud'] as String?,
+    : ultimoEvento=r['ultimo_evento'] as String?,
+      solicitud = r['solicitud'] as String?,
       politica = r['politica'] as String?,
       revisionHasta = r['revision_hasta'] == null
           ? null
@@ -50,7 +51,7 @@ class Gestion {
       accion = r['accion'] as String?,
       revision = r['revision'] as int,
       evaluacion = r['evaluacion'] as int?;
-  final String? politica, solicitud;
+  final String? politica, solicitud,ultimoEvento;
   final DateTime? revisionHasta;
   final int? revisionMinutos;
   Supervisor? get supervisor => Supervisor.para(institucion, territorio, autor);
@@ -64,6 +65,8 @@ class Gestion {
           institucion,
           territorio,
           solicitud,
+          ultimoEvento,
+          politica,
           fase,
           revision,
           regla,
@@ -101,7 +104,7 @@ class Gestion {
     _ => 'Sin plazo siguiente',
   };
   String get descripcion =>
-      fase == 'Cerrada' ? 'Cerrada administrativamente (histórica)' : fase;
+      fase == 'Cerrada' ? 'Cerrada administrativamente' : fase;
   final String id, autor, nombre, motivo, fase;
   final String? accion;
   final DateTime inicio;
@@ -230,7 +233,7 @@ extension GestionLocal on Repositorio {
     _exigir(uid);
     final filas = await (await _base).rawQuery(
       """
-      SELECT g.*, n.nombres FROM gestiones g JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor
+      SELECT g.*,n.nombres,(SELECT e.evento FROM eventos_gestion e WHERE e.gestion=g.id AND e.autor=g.autor ORDER BY e.id DESC LIMIT 1) AS ultimo_evento FROM gestiones g JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor
       WHERE g.autor=? ORDER BY g.limite IS NULL, g.limite, g.inicio
     """,
       [uid],
@@ -318,18 +321,22 @@ extension GestionLocal on Repositorio {
     _exigir(solicitada.autor);
     await (await _base).transaction((tx) async {
       final fila = (await tx.rawQuery(
-        'SELECT g.*,n.nombres FROM gestiones g JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor WHERE g.id=? AND g.autor=? AND g.revision=?',
+        'SELECT g.*,n.nombres,(SELECT e.evento FROM eventos_gestion e WHERE e.gestion=g.id AND e.autor=g.autor ORDER BY e.id DESC LIMIT 1) AS ultimo_evento FROM gestiones g JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor WHERE g.id=? AND g.autor=? AND g.revision=?',
         [solicitada.id, solicitada.autor, solicitada.revision],
       )).single;
       final g = Gestion(fila);
       final supervisor = g.supervisor;
-      if (!g.activa || !g.revisar || g.solicitud == null || supervisor == null) {
+      if (!g.activa ||
+          !g.revisar ||
+          g.solicitud == null ||
+          g.ultimoEvento==null || supervisor == null) {
         throw StateError('Sin revisión autorizada');
       }
       final resultado = await supervisor.validar(g.reto, respuesta);
       _exigir(g.autor);
       final exclusion = g.solicitud == 'Solicitar no aplica';
-      if (resultado.aprobar && g.fase != (exclusion ? 'Detectada' : 'Atendida')) {
+      if (resultado.aprobar &&
+          g.fase != (exclusion ? 'Detectada' : 'Atendida')) {
         throw StateError('Fase incompatible');
       }
       final fase = exclusion ? 'No aplica' : 'Cerrada';

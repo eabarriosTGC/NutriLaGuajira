@@ -12,7 +12,9 @@ class Supervisor {
     String autor, {
     String directorio = const String.fromEnvironment('SUPERVISION_JSON'),
   }) {
-    if (institucion == null || territorio == null || autor.startsWith('local:')) {
+    if (institucion == null ||
+        territorio == null ||
+        autor.startsWith('local:')) {
       return null;
     }
     try {

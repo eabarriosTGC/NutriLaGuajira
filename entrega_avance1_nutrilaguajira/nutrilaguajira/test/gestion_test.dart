@@ -359,6 +359,7 @@ void main() {
     await repo.actuar(inicial, 'Solicitar no aplica', 'Prueba');
     final pendiente = await primera();
     expect(pendiente.revisionHasta, isNotNull);
+    expect(pendiente.ultimoEvento,isNotNull);
     expect(pendiente.reto, isNot(inicial.reto));
     expect(pendiente.politica, contains('ensayo-1'));
     await repo.detectar(
@@ -379,38 +380,68 @@ void main() {
     );
     expect((await primera()).activa, isTrue);
   });
-  test('Otro SQLite abre el paquete sin heredar datos ni escribir la cola',()async{
-    await detectar();
-    final copia=await repo.resguardar('ana');
-    await db.cerrar();
-    db.configurarParaPruebas(ruta:'${temp.path}/otro.db',referencias:[],referenciasEdad:[],omitirSemilla:true);
-    final nuevo=Repositorio(db:db,autorActual:'ana');
-    final datos=await nuevo.consultarResguardo('ana',copia.archivo,copia.clave);
-    expect(datos['eventos'].single['accion'],'Detectada');
-    expect(await nuevo.gestiones('ana'),isEmpty);
-  });
-
-  if(const bool.fromEnvironment('ENSAYO_FIRMA')){
-    test('Supervisor decide una vez, conserva a ambos actores y rechaza repetir',()async{
-      final ed=Ed25519();
-      final par=await ed.newKeyPairFromSeed(List.generate(32,(i)=>i));
+  test(
+    'Otro SQLite abre el paquete sin heredar datos ni escribir la cola',
+    () async {
       await detectar();
-      for(final aprobar in [false,true]){
-        await repo.actuar(await primera(),'Solicitar no aplica','Error ficticio');
-        final g=await primera();
-        final cuerpo=utf8.encode(jsonEncode({'uid':'luis','reto':g.reto,'motivo':'Revisado','aprobar':aprobar}));
-        final firma=await ed.sign(cuerpo,keyPair:par);
-        final respuesta='${base64UrlEncode(cuerpo)}.${base64UrlEncode(firma.bytes)}';
-        await repo.revisarSolicitud(g,respuesta);
-        final actual=await primera();
-        expect(actual.activa,!aprobar);
-        expect(actual.revisar,isFalse);
-        final evento=(await repo.eventosGestion(actual)).first;
-        expect(evento['responsable'],'luis');
-        expect(evento['autor'],'ana');
-        await expectLater(repo.revisarSolicitud(g,respuesta),throwsStateError);
-      }
-    });
+      final copia = await repo.resguardar('ana');
+      await db.cerrar();
+      db.configurarParaPruebas(
+        ruta: '${temp.path}/otro.db',
+        referencias: [],
+        referenciasEdad: [],
+        omitirSemilla: true,
+      );
+      final nuevo = Repositorio(db: db, autorActual: 'ana');
+      final datos = await nuevo.consultarResguardo(
+        'ana',
+        copia.archivo,
+        copia.clave,
+      );
+      expect(datos['eventos'].single['accion'], 'Detectada');
+      expect(await nuevo.gestiones('ana'), isEmpty);
+    },
+  );
+
+  if (const bool.fromEnvironment('ENSAYO_FIRMA')) {
+    test(
+      'Supervisor decide una vez, conserva a ambos actores y rechaza repetir',
+      () async {
+        final ed = Ed25519();
+        final par = await ed.newKeyPairFromSeed(List.generate(32, (i) => i));
+        await detectar();
+        for (final aprobar in [false, true]) {
+          await repo.actuar(
+            await primera(),
+            'Solicitar no aplica',
+            'Error ficticio',
+          );
+          final g = await primera();
+          final cuerpo = utf8.encode(
+            jsonEncode({
+              'uid': 'luis',
+              'reto': g.reto,
+              'motivo': 'Revisado',
+              'aprobar': aprobar,
+            }),
+          );
+          final firma = await ed.sign(cuerpo, keyPair: par);
+          final respuesta =
+              '${base64UrlEncode(cuerpo)}.${base64UrlEncode(firma.bytes)}';
+          await repo.revisarSolicitud(g, respuesta);
+          final actual = await primera();
+          expect(actual.activa, !aprobar);
+          expect(actual.revisar, isFalse);
+          final evento = (await repo.eventosGestion(actual)).first;
+          expect(evento['responsable'], 'luis');
+          expect(evento['autor'], 'ana');
+          await expectLater(
+            repo.revisarSolicitud(g, respuesta),
+            throwsStateError,
+          );
+        }
+      },
+    );
   }
   test('Signos estructurados antes de guardar', () {
     for (final k in [...DecisionCampo.criticos, ...DecisionCampo.revisar]) {

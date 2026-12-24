@@ -1,4 +1,5 @@
 import '../services/conciliacion.dart';
+
 import 'package:file_selector/file_selector.dart' as archivos;
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
@@ -18,23 +19,35 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
   bool ocupado = false;
   String mensaje = '';
   Map<String, dynamic>? datos;
-  final comparacion=<String,String>{};
+  final union=<String,List<Map<String,Object?>>>{};
+  final comparacion = <String, String>{};
 
-  Future<void> comparar(Map<String,dynamic> copia)async{
-    final locales={for(final g in await widget.repo.gestiones(widget.uid))g.id:g};
-    final eventos=<String,List<Map<String,Object?>>>{};
-    for(final r in copia['eventos'] as List){
-      final fila=Map<String,Object?>.from(r);
-      eventos.putIfAbsent(fila['gestion'] as String,()=>[]).add(fila);
+  Future<void> comparar(Map<String, dynamic> copia) async {
+    final locales = {
+      for (final g in await widget.repo.gestiones(widget.uid)) g.id: g,
+    };
+    final eventos = <String, List<Map<String, Object?>>>{};
+    for (final r in copia['eventos'] as List) {
+      final fila = Map<String, Object?>.from(r);
+      eventos.putIfAbsent(fila['gestion'] as String, () => []).add(fila);
     }
-    for(final r in copia['gestiones'] as List){
-      final g=Gestion(Map<String,Object?>.from(r));
-      final local=locales[g.id];
-      final unidos=Conciliacion.unir(widget.uid,g.id,local==null?[]:await widget.repo.eventosGestion(local),eventos[g.id]??[]);
-      final estado=unidos.conflicto??'Fase derivada · ${unidos.fase}';
-      comparacion[g.id]='${local==null?"Solo en archivo":"Comparación local"} · ${unidos.eventos.length} eventos · $estado';
+    for (final r in copia['gestiones'] as List) {
+      final g = Gestion(Map<String, Object?>.from(r));
+      if(g.autor!=widget.uid||union.containsKey(g.id))throw const FormatException();
+      final local = locales[g.id];
+      final unidos = Conciliacion.unir(
+        widget.uid,
+        g.id,
+        local == null ? [] : await widget.repo.eventosGestion(local),
+        eventos[g.id] ?? [],
+      );
+      union[g.id]=unidos.eventos;
+      final estado = unidos.conflicto ?? 'Fase derivada · ${unidos.fase}';
+      comparacion[g.id] =
+          '${local == null ? "Solo en archivo" : "Comparación local"} · ${unidos.eventos.length} eventos · $estado';
     }
   }
+
   bool get vigente => mounted && widget.repo.autorActual == widget.uid;
   Future<void> ejecutar(bool crear) async {
     if (!vigente || ocupado) return;
@@ -42,6 +55,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
       ocupado = true;
       mensaje = '';
       comparacion.clear();
+      union.clear();
       datos = null;
     });
     try {
@@ -123,7 +137,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
           codigo,
         );
         await comparar(abierta);
-        if(vigente)datos=abierta;
+        if (vigente) datos = abierta;
       }
     } catch (_) {
       mensaje = crear
@@ -168,7 +182,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
                   for (final r in copia['gestiones'] as List)
                     vista(
                       Gestion(Map<String, Object?>.from(r)),
-                      copia['eventos'] as List,
+
                     ),
                 ],
               ],
@@ -176,22 +190,22 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
     );
   }
 
-  Widget vista(Gestion g, List eventos) => ExpansionTile(
+  Widget vista(Gestion g) => ExpansionTile(
     title: Text('${g.codigo} · ${g.nombre}'),
     subtitle: Text(
       '${g.motivo} · ${g.descripcion} · ${g.regla} · preliminar${g.revisar ? " · revisar" : ""}${g.fueraTabla ? " · sin clasificación válida" : ""}',
     ),
     children: [
-      Text(comparacion[g.id]??'Pendiente de comparación'),
+      Text(comparacion[g.id] ?? 'Pendiente de comparación'),
       Text('Detección · ${Fechas.conHora(g.inicio)}'),
       if (g.proximo != null) Text('${g.meta} · ${Fechas.conHora(g.proximo!)}'),
-      for (final e in eventos)
-        if (e['gestion'] == g.id)
+      const Text('Eventos combinados para revisión · sin guardar'),
+      for (final e in union[g.id]!)
           ListTile(
             title: Text(
-              '${e["accion"]} · ${Fechas.conHora(DateTime.fromMillisecondsSinceEpoch(e["instante"]))}',
+              '${e["accion"]} · ${Fechas.conHora(DateTime.fromMillisecondsSinceEpoch(e["instante"] as int))}',
             ),
-            subtitle: Text('${e["evidencia"]}'),
+            subtitle: Text('${e["evidencia"]} · ${e["responsable"]??e["autor"]} · ${e["dispositivo"]??"Origen anterior"}'),
           ),
     ],
   );
