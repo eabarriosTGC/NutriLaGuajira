@@ -1,4 +1,5 @@
 # Alertas fuera de línea · piloto Android v17
+> Documento histórico. Ver [custodia v18](CUSTODIA_NLG.md) para firma, revisión de eventos y migración actual.
 
 Solo datos ficticios. La alerta permanece en el dispositivo. El panel de coordinación no puede detectar inactividad ni recibir solicitudes de revisión automáticamente. Hasta que exista ese canal, la brigada debe revisar la cola y acordar el relevo con coordinación antes de terminar la jornada. La aplicación no acredita atención ni notificación oficial.
 

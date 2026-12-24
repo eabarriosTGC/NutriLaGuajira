@@ -19,7 +19,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
   bool ocupado = false;
   String mensaje = '';
   Map<String, dynamic>? datos;
-  final union=<String,List<Map<String,Object?>>>{};
+  final union = <String, List<Map<String, Object?>>>{};
   final comparacion = <String, String>{};
 
   Future<void> comparar(Map<String, dynamic> copia) async {
@@ -33,7 +33,9 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
     }
     for (final r in copia['gestiones'] as List) {
       final g = Gestion(Map<String, Object?>.from(r));
-      if(g.autor!=widget.uid||union.containsKey(g.id))throw const FormatException();
+      if (g.autor != widget.uid || union.containsKey(g.id)) {
+        throw const FormatException();
+      }
       final local = locales[g.id];
       final unidos = Conciliacion.unir(
         widget.uid,
@@ -41,7 +43,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
         local == null ? [] : await widget.repo.eventosGestion(local),
         eventos[g.id] ?? [],
       );
-      union[g.id]=unidos.eventos;
+      union[g.id] = unidos.eventos;
       final estado = unidos.conflicto ?? 'Fase derivada · ${unidos.fase}';
       comparacion[g.id] =
           '${local == null ? "Solo en archivo" : "Comparación local"} · ${unidos.eventos.length} eventos · $estado';
@@ -180,10 +182,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
                     'Copia del ${Fechas.conHora(DateTime.parse(copia["fecha"]).toLocal())} · Solo lectura',
                   ),
                   for (final r in copia['gestiones'] as List)
-                    vista(
-                      Gestion(Map<String, Object?>.from(r)),
-
-                    ),
+                    vista(Gestion(Map<String, Object?>.from(r))),
                 ],
               ],
             ),
@@ -201,12 +200,14 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
       if (g.proximo != null) Text('${g.meta} · ${Fechas.conHora(g.proximo!)}'),
       const Text('Eventos combinados para revisión · sin guardar'),
       for (final e in union[g.id]!)
-          ListTile(
-            title: Text(
-              '${e["accion"]} · ${Fechas.conHora(DateTime.fromMillisecondsSinceEpoch(e["instante"] as int))}',
-            ),
-            subtitle: Text('${e["evidencia"]} · ${e["responsable"]??e["autor"]} · ${e["dispositivo"]??"Origen anterior"}'),
+        ListTile(
+          title: Text(
+            '${e["accion"]} · ${Fechas.conHora(DateTime.fromMillisecondsSinceEpoch(e["instante"] as int))}',
           ),
+          subtitle: Text(
+            '${e["evidencia"]} · ${e["responsable"] ?? e["autor"]} · ${e["dispositivo"] ?? "Origen anterior"}',
+          ),
+        ),
     ],
   );
 }

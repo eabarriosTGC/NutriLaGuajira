@@ -21,7 +21,7 @@ const accionesGestion = [
 
 class Gestion {
   Gestion(Map<String, Object?> r)
-    : ultimoEvento=r['ultimo_evento'] as String?,
+    : ultimoEvento = r['ultimo_evento'] as String?,
       solicitud = r['solicitud'] as String?,
       politica = r['politica'] as String?,
       revisionHasta = r['revision_hasta'] == null
@@ -51,7 +51,7 @@ class Gestion {
       accion = r['accion'] as String?,
       revision = r['revision'] as int,
       evaluacion = r['evaluacion'] as int?;
-  final String? politica, solicitud,ultimoEvento;
+  final String? politica, solicitud, ultimoEvento;
   final DateTime? revisionHasta;
   final int? revisionMinutos;
   Supervisor? get supervisor => Supervisor.para(institucion, territorio, autor);
@@ -329,7 +329,8 @@ extension GestionLocal on Repositorio {
       if (!g.activa ||
           !g.revisar ||
           g.solicitud == null ||
-          g.ultimoEvento==null || supervisor == null) {
+          g.ultimoEvento == null ||
+          supervisor == null) {
         throw StateError('Sin revisión autorizada');
       }
       final resultado = await supervisor.validar(g.reto, respuesta);

@@ -359,7 +359,7 @@ void main() {
     await repo.actuar(inicial, 'Solicitar no aplica', 'Prueba');
     final pendiente = await primera();
     expect(pendiente.revisionHasta, isNotNull);
-    expect(pendiente.ultimoEvento,isNotNull);
+    expect(pendiente.ultimoEvento, isNotNull);
     expect(pendiente.reto, isNot(inicial.reto));
     expect(pendiente.politica, contains('ensayo-1'));
     await repo.detectar(
