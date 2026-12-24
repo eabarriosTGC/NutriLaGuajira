@@ -156,7 +156,7 @@ class _FormularioControlState extends State<FormularioControl> {
               campo('exclusiva'),
               seccion('Signos físicos y de alarma', [
                 const Text(
-                  'Estos datos no cambian el semáforo. Ante signos de alarma aplica el protocolo de tu institución.',
+                  'Guía preliminar pendiente de validación por edad. Estos datos no cambian el semáforo. Ante signos de alarma aplica el protocolo de tu institución.',
                 ),
                 const SizedBox(height: 16),
                 for (final k in ControlNutricional.signos.keys) pregunta(k),

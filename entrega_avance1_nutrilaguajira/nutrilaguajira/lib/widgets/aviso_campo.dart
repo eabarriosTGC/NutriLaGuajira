@@ -18,7 +18,7 @@ class AvisoCampo extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Text(
-            '${alerta ? "Atención prioritaria" : "Apoyo en territorio"} · Aviso local\n${decision.texto}',
+            '${alerta ? "Atención prioritaria" : "Apoyo en territorio"} · Aviso local preliminar\n${decision.texto}',
             style: TextStyle(
               color: alerta ? c.onErrorContainer : c.onSecondaryContainer,
               fontWeight: FontWeight.w700,

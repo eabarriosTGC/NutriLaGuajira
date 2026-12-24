@@ -5,7 +5,7 @@ const fasesGestion = [
   'Notificada',
   'Remitida',
   'Atendida',
-  'Cerrada',
+  'Solicitar cierre administrativo',
 ];
 const accionesGestion = [
   'Orientación a la familia',
@@ -16,12 +16,20 @@ const accionesGestion = [
   'Remisión vencida sin atención',
   'Pérdida de seguimiento',
   'SMS preparado',
-  'No aplica',
+  'Solicitar no aplica',
 ];
 
 class Gestion {
   Gestion(Map<String, Object?> r)
-    : id = r['id'] as String,
+    : regla=r['regla'] as String? ?? 'Histórica sin versión',
+      nivel=r['nivel'] as String? ?? 'sin nivel',
+      institucion=r['institucion'] as String?,
+      territorio=r['territorio'] as String?,
+      destino=r['destino'] as String?,
+      revisar=r['revision_pendiente']==1,
+      fueraTabla=r['fuera_tabla']==1,
+      plazos=[for(final clave in ['notificar','remitir','atender']) r[clave] as int?],
+      id = r['id'] as String,
       autor = r['autor'] as String,
       nombre = r['nombres'] as String,
       motivo = r['motivo'] as String,
@@ -33,6 +41,20 @@ class Gestion {
       accion = r['accion'] as String?,
       revision = r['revision'] as int,
       evaluacion = r['evaluacion'] as int?;
+  final String regla,nivel;
+  final String? institucion,territorio,destino;
+  final List<int?> plazos;
+  final bool revisar,fueraTabla;
+  String get codigo=>'NLG-${id.substring(id.length-12).toUpperCase()}';
+  Uri? get sms => destino==null?null:Uri(scheme:'sms',path:destino,query:'body=${Uri.encodeComponent("Caso $codigo. Solicito contacto por el canal institucional. Confirme recepción con este código.")}');
+  DateTime? get proximo{
+    final i=fasesGestion.indexOf(fase);
+    if(i<0||i>2)return null;
+    final ms=plazos[i];
+    return ms==null?null:DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+  String get meta=>switch(fase){'Detectada'=>'Notificar','Notificada'=>'Remitir','Remitida'=>'Verificar atención',_=>'Sin plazo siguiente'};
+  String get descripcion=>fase=='Cerrada'?'Cerrada administrativamente (histórica)':fase;
   final String id, autor, nombre, motivo, fase;
   final String? accion;
   final DateTime inicio;
@@ -41,16 +63,20 @@ class Gestion {
   final int? evaluacion;
   bool get activa => fase != 'Cerrada' && fase != 'No aplica';
   bool get sinGestion => accion == null || accion == 'SMS preparado';
-  bool vencida(DateTime ahora) =>
-      activa && sinGestion && limite != null && !ahora.isBefore(limite!);
+  bool vencida(DateTime ahora){
+    final t=proximo??(sinGestion?limite:null);
+    return activa && t!=null && !ahora.isBefore(t);
+  }
+  bool retraso(DateTime ahora)=>proximo!=null&&vencida(ahora);
   List<String> get opciones => !activa
       ? []
       : [
-          fasesGestion[fasesGestion.indexOf(fase) + 1],
+          if(fase!='Atendida'||!revisar)fasesGestion[fasesGestion.indexOf(fase) + 1],
           for (final a in accionesGestion)
             if (a != 'SMS preparado' &&
-                (a != 'No aplica' || fase == 'Detectada') &&
-                (a != 'Remisión vencida sin atención' || fase == 'Remitida'))
+                (a != 'Solicitar no aplica' || (fase == 'Detectada'&&!revisar)) &&
+                (a != 'Pérdida de seguimiento'||retraso(DateTime.now())) &&
+                (a != 'Remisión vencida sin atención' || (fase == 'Remitida'&&retraso(DateTime.now()))))
               a,
         ];
 }
@@ -67,6 +93,9 @@ extension GestionLocal on Repositorio {
     required String motivo,
     required DateTime ahora,
     Duration? plazo,
+    String regla='legado.v1',
+    String nivel='sin nivel',
+    String perfil=const String.fromEnvironment('RUTAS_GESTION_JSON'),
   }) async {
     _exigir(uid);
     if (borrador.isEmpty ||
@@ -76,10 +105,8 @@ extension GestionLocal on Repositorio {
     }
     await (await _base).transaction((tx) async {
       _exigir(uid);
-      if ((await tx.rawQuery(
-        'SELECT id FROM ninos WHERE id=? AND autor_uid=?',
-        [nino, uid],
-      )).isEmpty) {
+      final ninos=await tx.rawQuery('SELECT comunidad FROM ninos WHERE id=? AND autor_uid=?',[nino,uid]);
+      if(ninos.isEmpty){
         throw StateError('Ficha no disponible');
       }
       final filas = await tx.query(
@@ -89,12 +116,17 @@ extension GestionLocal on Repositorio {
       );
       if (filas.isNotEmpty) return;
       final id = generarUuidLocal('gestion');
+      final ruta=RutaAlerta.buscar(ninos.single['comunidad'] as String,nivel,perfil:perfil);
+      int? meta(int i)=>ruta==null?null:ahora.add(Duration(minutes:ruta.minutos[i])).millisecondsSinceEpoch;
       await tx.insert('gestiones', {
         'id': id,
         'autor': uid,
         'nino': nino,
         'borrador': borrador,
         'motivo': motivo,
+        'regla':regla,'nivel':nivel,'institucion':ruta?.institucion,
+        'territorio':ninos.single['comunidad'],'destino':ruta?.telefono,
+        'notificar':meta(0),'remitir':meta(1),'atender':meta(2),
         'inicio': ahora.millisecondsSinceEpoch,
         'limite': plazo == null
             ? null
@@ -108,6 +140,11 @@ extension GestionLocal on Repositorio {
         'evidencia': motivo,
       });
     });
+  }
+
+  Future<void> marcarFueraTabla(String uid,String borrador)async{
+    _exigir(uid);
+    await (await _base).update('gestiones',{'fuera_tabla':1},where:'autor=? AND borrador=? AND evaluacion IS NULL',whereArgs:[uid,borrador]);
   }
 
   Future<List<Gestion>> gestiones(String uid) async {
@@ -140,16 +177,18 @@ extension GestionLocal on Repositorio {
     if (nota.trim().isEmpty ||
         nota.length > 400 ||
         !g.activa ||
-        (!g.opciones.contains(accion) && accion != 'SMS preparado')) {
+        (accion=='SMS preparado'?g.sms==null:!g.opciones.contains(accion))) {
       throw ArgumentError('Acción o evidencia inválida');
     }
     await (await _base).transaction((tx) async {
       _exigir(g.autor);
-      final cambio = fasesGestion.contains(accion) || accion == 'No aplica';
+      final solicitud=accion.startsWith('Solicitar ');
+      final cambio=fasesGestion.contains(accion)&&!solicitud;
       final n = await tx.update(
         'gestiones',
         {
           if (cambio) 'fase': accion,
+          if(solicitud)'revision_pendiente':1,
           if (accion != 'SMS preparado' || g.sinGestion) 'accion': accion,
           'revision': g.revision + 1,
         },

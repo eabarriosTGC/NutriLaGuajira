@@ -1,5 +1,7 @@
 import 'dart:io';
+
 import 'base_protegida.dart';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -29,7 +31,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 16;
+  static const int versionEsquema = 17;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -76,7 +78,7 @@ class DbNutriLaGuajira {
     try {
       return _db = await apertura;
     } finally {
-      if (identical(_apertura,apertura)) _apertura=null;
+      if (identical(_apertura, apertura)) _apertura = null;
     }
   }
 
@@ -87,16 +89,16 @@ class DbNutriLaGuajira {
 
   Future<Database> _abrir() async {
     final ruta = await _ruta();
-    final opciones=OpenDatabaseOptions(
-      version:versionEsquema,
-      onConfigure:(db)=>db.execute('PRAGMA foreign_keys = ON'),
-      onCreate:_onCreate,
-      onUpgrade:_onUpgrade,
+    final opciones = OpenDatabaseOptions(
+      version: versionEsquema,
+      onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+      onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
-    if(Platform.isAndroid && _rutaOverride==null){
-      return BaseProtegida.abrir(ruta,opciones);
+    if (Platform.isAndroid && _rutaOverride == null) {
+      return BaseProtegida.abrir(ruta, opciones);
     }
-    return databaseFactory.openDatabase(ruta,options:opciones);
+    return databaseFactory.openDatabase(ruta, options: opciones);
   }
 
   /// Migraciones incrementales de esquema. Cada cambio de `versionEsquema`
@@ -425,7 +427,7 @@ class DbNutriLaGuajira {
         );
       }
     }
-    if (oldVersion < 16) await _gestion(db);
+    if (oldVersion < 17) await _gestion(db);
   }
 
   static Future<void> _gestion(Database db) async {
@@ -448,6 +450,13 @@ class DbNutriLaGuajira {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_gestion_eventos ON eventos_gestion(gestion,id)',
     );
+    final columnas=await db.rawQuery('PRAGMA table_info(gestiones)');
+    for(final col in ['regla TEXT','nivel TEXT','institucion TEXT','territorio TEXT','destino TEXT','notificar INTEGER','remitir INTEGER','atender INTEGER','revision_pendiente INTEGER NOT NULL DEFAULT 0','fuera_tabla INTEGER NOT NULL DEFAULT 0']){
+      if(!columnas.any((c)=>c['name']==col.split(' ').first)){
+        await db.execute('ALTER TABLE gestiones ADD COLUMN $col');
+      }
+    }
+    await db.execute("UPDATE gestiones SET revision_pendiente=1 WHERE fase IN ('No aplica','Cerrada')");
   }
 
   static const _seguimientos = """

@@ -1,3 +1,4 @@
+import 'resguardo_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -69,9 +70,10 @@ class _ColaGestionState extends State<ColaGestion> {
                 : 'Consultando alertas…',
           ),
           subtitle: Text(
-            pendientes.isEmpty
+            '${activas.where((g)=>g.vencida(DateTime.now())).length} con plazo alcanzado · '
+            + (pendientes.isEmpty
                 ? 'Gestión local e historial'
-                : '${pendientes.length} sin gestión · más antigua hace ${_tiempo(pendientes.first)}',
+                : '${pendientes.length} sin gestión · más antigua hace ${_tiempo(pendientes.first)}'),
           ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () async {
@@ -99,6 +101,7 @@ class GestionScreen extends StatefulWidget {
 
 class _GestionScreenState extends State<GestionScreen> {
   late Future<List<Gestion>> datos = widget.repo.gestiones(widget.uid);
+  bool auditoria=false;
   bool historial = false;
   bool ocupado = false;
   late final Timer reloj;
@@ -125,11 +128,8 @@ class _GestionScreenState extends State<GestionScreen> {
     setState(() => ocupado = true);
     try {
       if (accion == 'SMS preparado') {
-        final uri = Uri(
-          scheme: 'sms',
-          query:
-              'body=${Uri.encodeComponent("Solicito apoyo para gestionar una alerta de brigada. Favor contactar por el canal institucional.")}',
-        );
+        final uri=g.sms;
+        if(uri==null){aviso('Falta una ruta institucional. Usa el canal acordado.');return;}
         await widget.repo.actuar(
           g,
           accion,
@@ -154,10 +154,10 @@ class _GestionScreenState extends State<GestionScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                accion == 'Cerrada'
-                    ? 'Cierre administrativo local. Indica evidencia de atención y quién la verificó. No equivale a alta clínica.'
-                    : accion == 'No aplica'
-                    ? 'Explica el error de captura o la razón de exclusión. Quedará en el historial.'
+                accion == 'Solicitar cierre administrativo'
+                    ? 'Solicitud pendiente de revisión. Indica evidencia de atención y quién la verificó. No equivale a alta clínica.'
+                    : accion == 'Solicitar no aplica'
+                    ? 'Explica el error de captura o la razón de exclusión. La alerta seguirá activa hasta la revisión.'
                     : 'Registra solo lo ocurrido. Una remisión no acredita atención.',
               ),
               TextField(
@@ -205,7 +205,7 @@ class _GestionScreenState extends State<GestionScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Gestión de alertas')),
+    appBar: AppBar(title: const Text('Gestión de alertas'),actions:[if(!widget.uid.startsWith('local:'))IconButton(tooltip:'Resguardo cifrado',icon:const Icon(Icons.lock_outline),onPressed:()=>Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>ResguardoScreen(widget.repo,widget.uid))))]),
     body: SafeArea(
       child: FutureBuilder<List<Gestion>>(
         future: datos,
@@ -223,7 +223,7 @@ class _GestionScreenState extends State<GestionScreen> {
           if (!s.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final lista = s.data!.where((g) => g.activa != historial).toList();
+          final lista = s.data!.where((g) => auditoria?g.revisar:g.activa != historial).toList();
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -231,7 +231,12 @@ class _GestionScreenState extends State<GestionScreen> {
                 'Solo en este teléfono. El registro es manual. Preparar un SMS no garantiza su envío.',
               ),
               SwitchListTile(
-                title: const Text('Ver cerradas y no aplicables'),
+                title: const Text('Solicitudes e historial por revisar'),
+                value: auditoria,
+                onChanged:(v)=>setState((){auditoria=v;historial=false;}),
+              ),
+              if(!auditoria)SwitchListTile(
+                title: const Text('Ver cierres administrativos y exclusiones anteriores'),
                 value: historial,
                 onChanged: (v) => setState(() => historial = v),
               ),
@@ -244,7 +249,11 @@ class _GestionScreenState extends State<GestionScreen> {
                     subtitle: Text(
                       [
                         if (g.evaluacion == null) 'Borrador sin evaluación',
-                        g.fase,
+                        g.descripcion,
+                        g.codigo,
+                        if(g.revisar)'Revisión independiente pendiente',
+                        if(g.fueraTabla)'Sin clasificación válida · fuera de tabla',
+                        if(g.regla.endsWith('.v1'))'Preliminar · ${g.nivel}',
                         if (g.activa && g.sinGestion) 'Sin gestión',
                         if (g.accion != null && g.accion != g.fase) g.accion!,
                         if (g.vencida(DateTime.now()))
@@ -255,11 +264,15 @@ class _GestionScreenState extends State<GestionScreen> {
                     childrenPadding: const EdgeInsets.all(12),
                     children: [
                       Text('Detección · ${Fechas.conHora(g.inicio)}'),
+                      Text('Regla · ${g.regla}'),
+                      if(g.activa && g.destino==null)const Text('Sin ruta institucional configurada. Usa el canal acordado.'),
+                      if(g.destino!=null)Text('${g.institucion} · ${g.territorio} · ${g.destino}'),
+                      if(g.proximo!=null)Text('${g.meta} · ${Fechas.conHora(g.proximo!)} · Meta administrativa. Actúa sin esperar el plazo.'),
                       if (g.limite != null)
                         Text('Primera acción · ${Fechas.conHora(g.limite!)}'),
                       if (g.activa) ...[
                         FilledButton.icon(
-                          onPressed: ocupado
+                          onPressed: ocupado||g.sms==null
                               ? null
                               : () => registrar(g, 'SMS preparado'),
                           icon: const Icon(Icons.sms_outlined),

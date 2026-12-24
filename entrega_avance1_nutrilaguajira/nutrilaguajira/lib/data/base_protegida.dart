@@ -104,8 +104,9 @@ class BaseProtegida {
 
   static Future<Database> abrir(
     String ruta,
-    OpenDatabaseOptions opciones, {bool diagnosticoFicticio=false,}
-  ) async {
+    OpenDatabaseOptions opciones, {
+    bool diagnosticoFicticio = false,
+  }) async {
     try {
       final archivo = File(ruta);
       final existe = await archivo.exists();

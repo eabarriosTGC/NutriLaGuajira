@@ -32,7 +32,11 @@ void main() {
       },
     );
     for (var i = 0; i < 2; i++) {
-      final db = await BaseProtegida.abrir(path, opciones,diagnosticoFicticio:true);
+      final db = await BaseProtegida.abrir(
+        path,
+        opciones,
+        diagnosticoFicticio: true,
+      );
       expect(await db.getVersion(), 17);
       expect((await db.query('demo')).single['nota'], 'FICTICIA_URIBIA_123456');
       await db.close();

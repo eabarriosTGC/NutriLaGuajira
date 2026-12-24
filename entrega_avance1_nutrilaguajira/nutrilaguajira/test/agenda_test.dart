@@ -75,7 +75,7 @@ void main() {
     expect((await repo.ninoPorId(id))!.nombreCompleto, 'Ejemplo Ficticio');
     expect(await repo.visitasPendientes(), isEmpty);
     await guardar(AccionVisita.programar, fecha: cita);
-    expect(await (await db.bd).getVersion(), 16);
+    expect(await (await db.bd).getVersion(), 17);
   });
 
   test(
