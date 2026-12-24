@@ -264,15 +264,27 @@ void main() {
       expect(posicion, inInclusiveRange(0.0, 1.0));
     });
 
-    testWidgets('un Z extremo (+3) deja el marcador en el borde derecho, '
+    testWidgets('el límite (+1) deja el marcador en el borde derecho, '
         'dentro de la barra', (tester) async {
       await _montar(tester, [
-        _evaluacion(id: 1, fecha: DateTime(2026, 1, 10), z: 3),
+        _evaluacion(id: 1, fecha: DateTime(2026, 1, 10), z: 1),
       ]);
 
       final posicion = _posicionRelativaMarcador(tester);
       expect(posicion, closeTo(1.0, 0.01));
       expect(posicion, inInclusiveRange(0.0, 1.0));
+    });
+
+    testWidgets('Z +3 no se proyecta en el extremo verde de la barra', (
+      tester,
+    ) async {
+      await _montar(tester, [
+        _evaluacion(id: 1, fecha: DateTime(2026, 1, 10), z: 3),
+      ]);
+      expect(find.byKey(const Key('progreso-barra')), findsNothing);
+      expect(find.byKey(const Key('progreso-marcador')), findsNothing);
+      expect(find.textContaining('P/T por encima de +1'), findsOneWidget);
+      expect(find.text('Z P/T: 3.00'), findsOneWidget);
     });
 
     testWidgets('el marcador se ubica en el corte Z = -2 sin salirse de la '

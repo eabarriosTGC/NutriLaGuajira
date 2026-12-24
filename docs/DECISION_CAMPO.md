@@ -31,3 +31,31 @@
 Antes de cualquier uso nominal, acordar responsables de tratamiento, finalidad, autorización y explicación comprensible para familias, custodios, plazos por tipo de registro y copia, revocación de acceso, rectificación, borrado y manejo de incidentes. No hay un plazo aprobado ni eliminación automática en esta entrega. Validar con las comunidades el idioma, la figura de acompañamiento elegida por la familia y el consentimiento para registrar su papel. No atribuir validación cultural a textos provisionales.
 
 Para el panel, contar intentos y confirmaciones de sincronización por separado. Medir el tiempo desde la última evaluación por comunidad con fecha de corte y distinguir falta de conectividad de falta de atención. Definir el denominador de remisiones cerradas solo tras enlazar casos autorizados con sus remisiones. Registrar por separado los campos faltantes y los marcados sin evaluar.
+
+## Comprobación reproducible de las tablas P/T
+
+Desde la carpeta de Flutter, el siguiente contraste reconstruye los pesos de las siete columnas SD de cada fila, desde −3 hasta +3. Compara el CSV que embarca la app con los valores publicados a una cifra decimal en los cuatro libros de peso por talla y longitud incluidos. En esta ejecución coincidieron las 484 filas y las 3388 comparaciones quedaron dentro de 0,05 kg de diferencia por redondeo. Ese margen corresponde a las columnas impresas del libro y **no** es un criterio de repetición de medidas en campo. Este control no cubre interpolación, Z extremos ni validación de pacientes.
+
+```bash
+python3 - <<'PY'
+import csv
+from pathlib import Path
+from tool.generar_referencias_who import leer_xlsx
+
+with open('assets/who_referencia_pt.csv', encoding='utf-8') as archivo:
+    filas = csv.DictReader(x for x in archivo if not x.startswith('#'))
+    tabla = {(r['sexo'], float(r['talla_cm']), r['tipo']):
+             tuple(float(r[k]) for k in 'lms') for r in filas}
+assert len(tabla) == 484
+errores = []
+for libro in Path('tool/fuentes_who').glob('wf[lh]*xlsx'):
+    sexo = 'M' if 'boys' in libro.name else 'F'
+    for fila in leer_xlsx(libro.name)[1:]:
+        l, m, s = tabla.pop((sexo, float(fila[0]), libro.name[2].upper()))
+        for z, valor in zip(range(-3, 4), fila[4:11], strict=True):
+            peso = m * (1 + l*s*z)**(1/l)
+            errores.append(abs(peso - float(valor)))
+assert not tabla and len(errores) == 3388 and max(errores) <= 0.050000001
+print(len(errores), 'comparaciones verificadas')
+PY
+```
