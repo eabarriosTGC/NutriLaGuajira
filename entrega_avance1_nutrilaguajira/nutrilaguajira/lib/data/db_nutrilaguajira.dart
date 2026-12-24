@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'base_protegida.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -67,7 +69,16 @@ class DbNutriLaGuajira {
     _db = null;
   }
 
-  Future<Database> get bd async => _db ??= await _abrir();
+  Future<Database>? _apertura;
+  Future<Database> get bd async {
+    if (_db != null) return _db!;
+    final apertura = _apertura ??= _abrir();
+    try {
+      return _db = await apertura;
+    } finally {
+      if (identical(_apertura,apertura)) _apertura=null;
+    }
+  }
 
   Future<String> _ruta() async {
     if (_rutaOverride != null) return _rutaOverride!;
@@ -76,15 +87,16 @@ class DbNutriLaGuajira {
 
   Future<Database> _abrir() async {
     final ruta = await _ruta();
-    return databaseFactory.openDatabase(
-      ruta,
-      options: OpenDatabaseOptions(
-        version: versionEsquema,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: _onCreate,
-        onUpgrade: _onUpgrade,
-      ),
+    final opciones=OpenDatabaseOptions(
+      version:versionEsquema,
+      onConfigure:(db)=>db.execute('PRAGMA foreign_keys = ON'),
+      onCreate:_onCreate,
+      onUpgrade:_onUpgrade,
     );
+    if(Platform.isAndroid && _rutaOverride==null){
+      return BaseProtegida.abrir(ruta,opciones);
+    }
+    return databaseFactory.openDatabase(ruta,options:opciones);
   }
 
   /// Migraciones incrementales de esquema. Cada cambio de `versionEsquema`

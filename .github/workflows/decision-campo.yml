@@ -1,7 +1,7 @@
 name: Decisión en campo
 on:
   push:
-    branches: [feat/decision-campo, feat/gestion-alertas]
+    branches: [feat/decision-campo, feat/gestion-alertas, feat/proteccion-territorial]
     paths-ignore: ['docs/**']
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: dart format lib test && git diff -- lib test > formato.patch
+      - run: dart format lib test integration_test/cifrado_test.dart && git diff -- lib test integration_test/cifrado_test.dart pubspec.lock > formato.patch
       - uses: actions/upload-artifact@v4
         with:
           name: formato
@@ -36,3 +36,35 @@ jobs:
       - run: flutter analyze --no-pub
       - if: always()
         run: flutter test --no-pub -r expanded
+
+  proteccion:
+    if: github.ref_name == 'feat/proteccion-territorial'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+          cache: true
+      - name: Preparar Android
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          cd entrega_avance1_nutrilaguajira/nutrilaguajira
+          flutter pub get
+          flutter build apk --debug --target integration_test/cifrado_test.dart --target-platform android-x64
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          script: cd entrega_avance1_nutrilaguajira/nutrilaguajira && flutter test integration_test/cifrado_test.dart -d emulator-5554
