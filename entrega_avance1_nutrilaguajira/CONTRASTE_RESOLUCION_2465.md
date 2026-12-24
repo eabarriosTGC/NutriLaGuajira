@@ -1,5 +1,7 @@
 # Contraste: Resolución 2465 de 2016 vs. NutriLaGuajira
 
+> **Actualización del 24 de diciembre de 2026**. El contenido inferior documenta la línea base histórica. Consultar [Decisión en campo](../docs/DECISION_CAMPO.md) para la clasificación P/T, los límites sin redondeo de pantalla y los avisos de la rama de ensayo.
+
 **Fecha del contraste:** 2026-11-29
 **Alcance:** niñas y niños menores de 5 años (0–59 meses), indicadores P/T,
 T/E y P/E. No cubre 5–17 años, adultos ni gestantes.

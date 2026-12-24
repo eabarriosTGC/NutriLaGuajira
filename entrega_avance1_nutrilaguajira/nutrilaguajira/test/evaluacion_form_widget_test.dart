@@ -53,7 +53,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('el aviso por edema se activa y retira antes de guardar', (t) async {
+  testWidgets('el aviso por edema se activa y retira antes de guardar', (
+    t,
+  ) async {
     await montar(t, crearNino(mesesDeEdad: 18));
     final edema = find.text('Edema bilateral');
     await t.ensureVisible(edema);

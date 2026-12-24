@@ -11,3 +11,15 @@ String formatearZ(double z) {
 /// Igual que [formatearZ], pero devuelve [vacio] cuando el Z es nulo.
 String formatearZOpcional(double? z, {String vacio = 'N/D'}) =>
     z == null ? vacio : formatearZ(z);
+
+/// Conserva el lado del corte si presentarlo con dos decimales lo ocultaría.
+String formatearPt(double z) {
+  final entero = z.roundToDouble();
+  if (entero.abs() >= 1 &&
+      entero.abs() <= 3 &&
+      (z - entero).abs() >= 1e-12 &&
+      formatearZ(z) == formatearZ(entero)) {
+    return '${z < entero ? "<" : ">"} ${formatearZ(entero)}';
+  }
+  return formatearZ(z);
+}

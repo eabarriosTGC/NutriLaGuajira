@@ -175,7 +175,7 @@ void main() {
     expect(find.textContaining('luz'), findsWidgets);
 
     // Vista previa de los tres colores del semáforo (S7.1-S7.2).
-    expect(find.text('Crecimiento adecuado'), findsOneWidget);
+    expect(find.text('Sin alerta de déficit'), findsOneWidget);
     expect(find.text('En riesgo, vigilar de cerca'), findsOneWidget);
     expect(find.text('Requiere atención urgente'), findsOneWidget);
   });

@@ -100,7 +100,7 @@ class ResultadoNutricional {
   final double? zTallaEdad;
   final double? zPesoEdad;
 
-  String get zTexto => formatearZ(zPesoTalla);
+  String get zTexto => formatearPt(zPesoTalla);
 
   String get zTallaEdadTexto => formatearZOpcional(zTallaEdad);
 
@@ -337,7 +337,8 @@ class NutricionService {
     final criterios = <String>[];
     final categoria = CategoriaPt.de(z);
     final porZ = switch (categoria) {
-      CategoriaPt.severa || CategoriaPt.moderada => ClasificacionNutricional.rojo,
+      CategoriaPt.severa ||
+      CategoriaPt.moderada => ClasificacionNutricional.rojo,
       CategoriaPt.riesgo => ClasificacionNutricional.amarillo,
       _ => ClasificacionNutricional.verde,
     };
@@ -352,7 +353,7 @@ class NutricionService {
       '(${referencia.tipo.etiqueta}; '
       '${referencia.interpolada ? 'valor interpolado' : 'valor exacto de tabla'}).',
     );
-    criterios.add('Z Peso/Talla = ${formatearZ(z)} -> ${porZ.etiqueta}.');
+    criterios.add('Z Peso/Talla = ${formatearPt(z)} -> ${porZ.etiqueta}.');
 
     // T/E y P/E: se calculan con LMS y se reportan, pero NO clasifican.
     double? zTallaEdad;
@@ -418,7 +419,8 @@ class NutricionService {
     return ResultadoNutricional(
       zPesoTalla: z,
       clasificacion: clasificacion,
-      recomendacion: clasificacion != ClasificacionNutricional.rojo &&
+      recomendacion:
+          clasificacion != ClasificacionNutricional.rojo &&
               categoria.index > CategoriaPt.adecuado.index
           ? 'Solicita valoración nutricional del peso para la talla.'
           : recomendacionPara(clasificacion, edema: edema),

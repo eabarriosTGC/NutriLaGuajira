@@ -98,6 +98,12 @@ void main() {
   });
 
   group('formato de Z', () {
+    test('las fronteras próximas mantienen visible el lado del corte', () {
+      expect(formatearPt(-2.001), '< -2.00');
+      expect(formatearPt(-2.000000000000001), '-2.00');
+      expect(formatearPt(1.001), '> 1.00');
+    });
+
     test('evita el artefacto -0.00', () {
       expect(formatearZ(-0.0041), '0.00');
       expect(formatearZ(-1.2), '-1.20');

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import '../services/decision_campo.dart';
 import '../widgets/aviso_campo.dart';
 
@@ -223,13 +224,14 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .26),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .26,
+          ),
           child: SingleChildScrollView(
             primary: false,
-            child: AvisoCampo(DecisionCampo(
-              edema: _edema,
-              respuestas: _respuestas,
-            )),
+            child: AvisoCampo(
+              DecisionCampo(edema: _edema, respuestas: _respuestas),
+            ),
           ),
         ),
       ),
@@ -325,7 +327,10 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
                   validator: (v) {
                     final error = Validadores.talla(v);
                     if (error != null) return error;
-                    if (!CategoriaPt.enTabla(_edadMeses, Validadores.parseNumero(v!)!)) {
+                    if (!CategoriaPt.enTabla(
+                      _edadMeses,
+                      Validadores.parseNumero(v!)!,
+                    )) {
                       return 'Fuera de tabla OMS. Verifica edad y medida.';
                     }
                     return null;

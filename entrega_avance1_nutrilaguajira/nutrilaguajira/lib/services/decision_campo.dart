@@ -28,7 +28,8 @@ enum CategoriaPt {
   }
 
   static bool enTabla(int meses, double cm) =>
-      meses >= 0 && meses <= 59 &&
+      meses >= 0 &&
+      meses <= 59 &&
       (meses < 24 ? cm >= 45 && cm <= 110 : cm >= 65 && cm <= 120);
 }
 
@@ -46,7 +47,8 @@ class DecisionCampo {
          if (respuestas['alerta'] == 'Sí') 'Dificultad para despertar',
          if (brazoBajo) 'Perímetro braquial menor de 11,5 cm',
          if (rojo && !edema && !brazoBajo) 'Tamizaje rojo',
-         if (respuestas['liquidos'] == 'Sí') 'Dificultad para beber o sed inusual',
+         if (respuestas['liquidos'] == 'Sí')
+           'Dificultad para beber o sed inusual',
          if (respuestas['rechazo'] == 'Sí') 'Rechazo de alimentos',
        ],
        apoyos = [
@@ -75,14 +77,17 @@ class DecisionCampo {
       : '';
 
   String get texto => [
-    if (motivos.isNotEmpty) motivos.join(' · '),
     if (accion.isNotEmpty) accion,
+    if (motivos.isNotEmpty) motivos.join(' · '),
     ...apoyos,
   ].join('\n');
 
   static String lectura(Evaluacion e) {
-    if (e.edema) return 'P/T · La presencia de edema requiere valoración clínica inmediata.';
-    if (!CategoriaPt.enTabla(e.edadMeses, e.tallaCm) || !e.zPesoTalla.isFinite) {
+    if (e.edema) {
+      return 'P/T · La presencia de edema requiere valoración clínica inmediata.';
+    }
+    if (!CategoriaPt.enTabla(e.edadMeses, e.tallaCm) ||
+        !e.zPesoTalla.isFinite) {
       return 'P/T fuera de referencia. Verifica la medición con el equipo de salud.';
     }
     return 'P/T · ${CategoriaPt.de(e.zPesoTalla).texto}';
@@ -90,10 +95,11 @@ class DecisionCampo {
 
   String orientar(Evaluacion e, String habitual) {
     if (motivos.isNotEmpty) return texto;
-    if (!CategoriaPt.enTabla(e.edadMeses, e.tallaCm) || !e.zPesoTalla.isFinite) {
+    if (!CategoriaPt.enTabla(e.edadMeses, e.tallaCm) ||
+        !e.zPesoTalla.isFinite) {
       return lectura(e);
     }
-    if (e.zPesoTalla > 1) {
+    if (CategoriaPt.de(e.zPesoTalla).index > CategoriaPt.adecuado.index) {
       return 'Solicita valoración nutricional del peso para la talla. Revisa también los demás criterios del tamizaje.';
     }
     return habitual;

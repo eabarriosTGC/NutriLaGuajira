@@ -8,8 +8,8 @@ import 'componentes.dart';
 /// Eje horizontal de la barra de progreso, en unidades de Z Peso/Talla.
 ///
 /// El rango se fijó en Z = -4 .. +1: por debajo de -4 el motor ya está en
-/// desnutrición aguda severa y por encima de +1 está la brecha conocida de
-/// exceso de peso (no implementada en el Avance 1). Todo valor fuera del rango
+/// desnutrición aguda severa y por encima de +1 se muestra la categoría de
+/// exceso de peso en la ficha. Todo valor fuera del rango
 /// se clampea a los extremos para que el marcador nunca se salga de la barra.
 const double zBarraMinimo = -4.0;
 const double zBarraMaximo = 1.0;
@@ -18,7 +18,7 @@ const double zBarraMaximo = 1.0;
 /// (`NutricionService.zRojoModerado` / `zAmarillo`):
 ///  - Z < -2        -> rojo (desnutrición aguda moderada o severa)
 ///  - -2 <= Z < -1  -> amarillo (riesgo)
-///  - Z >= -1       -> verde (adecuado)
+///  - Z >= -1       -> verde (sin déficit por P/T)
 ///
 /// Ojo con los bordes: -2,00 exacto es AMARILLO (así lo clasifica el motor y
 /// así lo fija `test/resolucion_2465_test.dart`); -1,00 exacto es VERDE.
@@ -27,11 +27,7 @@ const double zCorteAmarilloVerde = -1.0;
 
 /// Tolerancia de tendencia, en unidades de Z Peso/Talla.
 ///
-/// Una diferencia de hasta 0,05 Z se considera "Estable". Justificación: 0,05 Z
-/// es el orden de magnitud del error de medición en campo (100 g de peso o
-/// ~0,4 cm de talla en el rango de 6 a 59 meses), y el motor clasifica con el Z
-/// redondeado a 2 decimales. Afirmar "Z P/T subió" o "Z P/T bajó" por debajo de ese
-/// umbral sería leer ruido de medición como tendencia clínica.
+/// Tolerancia visual local para la tendencia, sin valor diagnóstico.
 const double toleranciaTendencia = 0.05;
 
 /// Gris neutro de la tendencia "Estable" (S2.4: "→ (Gris)").
@@ -86,7 +82,7 @@ enum TendenciaProgreso {
 /// se puede afirmar ninguna tendencia (no se inventa "Estable").
 ///
 /// La diferencia se redondea a 2 decimales antes de compararla con
-/// [toleranciaTendencia], igual que el motor clasifica el Z, para que los
+/// [toleranciaTendencia],  para que los
 /// bordes no dependan del error de coma flotante (p. ej. -2,00 - (-2,05)).
 TendenciaProgreso? tendenciaEntre({
   required double? anterior,
@@ -172,12 +168,17 @@ class TarjetaProgresoNutricional extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            _BarraProgreso(z: ultima.zPesoTalla),
+            if (ultima.edema)
+              const Text('Edema registrado. Revisar valoración clínica.')
+            else if (ultima.zPesoTalla > zBarraMaximo)
+              const Text('P/T por encima de +1. Revisar la categoría de peso.')
+            else
+              _BarraProgreso(z: ultima.zPesoTalla),
             const SizedBox(height: 10),
             Row(
               children: [
                 Text(
-                  'Z P/T: ${formatearZ(ultima.zPesoTalla)}',
+                  'Z P/T: ${formatearPt(ultima.zPesoTalla)}',
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -240,7 +241,7 @@ class _BarraProgreso extends StatelessWidget {
 
     return Semantics(
       label:
-          'Barra de progreso nutricional. Z peso talla ${formatearZ(z)}, '
+          'Barra de progreso nutricional. Z peso talla ${formatearPt(z)}, '
           'zona ${zonaDesdeZ(z)}.',
       child: LayoutBuilder(
         builder: (context, restricciones) {

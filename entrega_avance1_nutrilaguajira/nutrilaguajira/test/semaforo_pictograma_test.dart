@@ -43,15 +43,15 @@ void main() {
     );
   }
 
-  testWidgets('verde muestra ✅ y "Crecimiento adecuado" en negrita', (
+  testWidgets('verde muestra ✅ y "Sin alerta de déficit" en negrita', (
     tester,
   ) async {
     await montar(tester, claveColor: 'verde', etiqueta: 'VERDE');
 
     expect(find.text('✅'), findsOneWidget);
-    expect(find.text('Crecimiento adecuado'), findsOneWidget);
+    expect(find.text('Sin alerta de déficit'), findsOneWidget);
     expect(
-      estiloResuelto(tester, 'Crecimiento adecuado').fontWeight,
+      estiloResuelto(tester, 'Sin alerta de déficit').fontWeight,
       FontWeight.w700,
     );
   });

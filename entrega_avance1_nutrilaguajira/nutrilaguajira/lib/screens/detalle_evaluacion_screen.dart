@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/decision_campo.dart';
 import '../widgets/aviso_campo.dart';
 
@@ -119,7 +120,7 @@ class DetalleEvaluacionScreen extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Z Peso/Talla ${formatearZ(evaluacion.zPesoTalla)}',
+                          'Z Peso/Talla ${formatearPt(evaluacion.zPesoTalla)}',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: Semaforo.textoDesdeClave(evaluacion.color),

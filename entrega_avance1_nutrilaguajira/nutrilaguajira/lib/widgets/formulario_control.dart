@@ -89,7 +89,9 @@ class _FormularioControlState extends State<FormularioControl> {
           actualizar();
         },
         validator: (v) {
-          if (v != null && v.length > 400) return 'Acorta el texto para guardarlo.';
+          if (v != null && v.length > 400) {
+            return 'Acorta el texto para guardarlo.';
+          }
           if (!numero || v == null || v.trim().isEmpty) return null;
           final t = v.trim().replaceAll(',', '.');
           if (!RegExp(r'^\d{1,2}([.]\d)?$').hasMatch(t)) {

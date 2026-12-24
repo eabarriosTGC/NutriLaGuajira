@@ -110,7 +110,7 @@ class SemaforoNutricional extends StatelessWidget {
       case 'verde':
         return _EstadoSemaforo(
           pictograma: '✅',
-          mensaje: 'Crecimiento adecuado',
+          mensaje: 'Sin alerta de déficit',
           fondo: Semaforo.fondoDesdeClave('verde'),
           texto: Semaforo.textoDesdeClave('verde'),
         );

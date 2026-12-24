@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
+import 'package:nutrilaguajira/data/models/control_nutricional.dart';
 import 'package:nutrilaguajira/data/models/referencia_who.dart';
 import 'package:nutrilaguajira/screens/resultado_screen.dart';
 import 'package:nutrilaguajira/services/nutricion_service.dart';
@@ -20,6 +21,11 @@ void main() {
 
     final evaluacion = Evaluacion(
       ninoId: 1,
+      control: ControlNutricional.desde({
+        'modalidad': ControlNutricional.visita,
+        'alerta': 'Sí',
+        'transporte': 'No',
+      }),
       fecha: DateTime(2026, 11, 21, 10),
       edadMeses: 12,
       pesoKg: 9.6,
@@ -62,6 +68,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.textContaining('Activa ahora la ruta'), findsWidgets);
+    expect(find.textContaining('Coordina el traslado'), findsWidgets);
+    expect(find.text('Mantener controles.'), findsNothing);
+    expect(find.text('P/T · Peso adecuado para la talla'), findsOneWidget);
     expect(find.text('Z Talla/Edad'), findsOneWidget);
     expect(find.text('Z Peso/Edad'), findsOneWidget);
     expect(find.text('-1.25'), findsOneWidget);

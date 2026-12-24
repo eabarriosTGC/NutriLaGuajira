@@ -7,6 +7,8 @@ import '../data/models/nino.dart';
 import '../data/models/remision.dart';
 import '../data/repositorio.dart';
 import '../services/remision_service.dart';
+import '../services/decision_campo.dart';
+import '../widgets/aviso_campo.dart';
 import '../widgets/componentes.dart';
 import '../widgets/linea_tiempo_nino.dart';
 import '../widgets/progreso_nutricional.dart';
@@ -146,6 +148,12 @@ class _NinoDetalleScreenState extends State<NinoDetalleScreen> {
                       ? null
                       : evaluaciones.first,
                 ),
+                if (evaluaciones.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('Datos del último tamizaje'),
+                  Text(DecisionCampo.lectura(evaluaciones.first)),
+                  AvisoCampo(DecisionCampo.de(evaluaciones.first)),
+                ],
                 const SizedBox(height: 8),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
