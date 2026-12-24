@@ -1,0 +1,37 @@
+name: Decisión en campo
+on:
+  push:
+    branches: [feat/decision-campo]
+    paths-ignore: ['docs/**']
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: entrega_avance1_nutrilaguajira/nutrilaguajira
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verificar las referencias incluidas
+        run: |
+          (cd tool/fuentes_who && grep -E '^[0-9a-f]{64} ' README.md | sha256sum -c -)
+          python3 tool/generar_referencias_who.py
+          git diff --exit-code -- assets
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format lib test && git diff -- lib test > formato.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formato
+          path: entrega_avance1_nutrilaguajira/nutrilaguajira/formato.patch
+      - run: flutter analyze --no-pub
+      - if: always()
+        run: flutter test --no-pub -r expanded

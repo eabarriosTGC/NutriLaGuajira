@@ -9,7 +9,9 @@ class FormularioControl extends StatefulWidget {
     required this.edad,
     required this.onChanged,
     required this.inicial,
+    this.onRespuestas,
   });
+  final ValueChanged<Map<String, String>>? onRespuestas;
   final int edad;
   final ValueChanged<ControlNutricional?> onChanged;
   final ControlNutricional? inicial;
@@ -22,6 +24,7 @@ class _FormularioControlState extends State<FormularioControl> {
   late String modo = widget.inicial?.datos['modalidad'] ?? rapido;
   late final datos = <String, String>{...?widget.inicial?.datos};
   void actualizar() {
+    widget.onRespuestas?.call(modo == rapido ? const {} : Map.of(datos));
     if (modo == rapido) {
       widget.onChanged(null);
       return;
@@ -86,6 +89,7 @@ class _FormularioControlState extends State<FormularioControl> {
           actualizar();
         },
         validator: (v) {
+          if (v != null && v.length > 400) return 'Acorta el texto para guardarlo.';
           if (!numero || v == null || v.trim().isEmpty) return null;
           final t = v.trim().replaceAll(',', '.');
           if (!RegExp(r'^\d{1,2}([.]\d)?$').hasMatch(t)) {

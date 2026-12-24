@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nutrilaguajira/services/decision_campo.dart';
 import 'package:nutrilaguajira/data/models/referencia_who.dart';
 import 'package:nutrilaguajira/services/nutricion_service.dart';
 
@@ -54,12 +55,58 @@ void main() {
     });
   });
 
-  group('P/T: lado del exceso (brecha conocida)', () {
-    // La app todavía no implementa sobrepeso/obesidad. Esta prueba documenta
-    // la brecha: si algún día se agrega, debe cambiar y actualizar el contraste.
-    test('Z = +1,50 (riesgo de sobrepeso oficial) hoy da VERDE', () {
-      expect(evaluar(peso: 11.5).clasificacion, ClasificacionNutricional.verde);
+  test('P/T completo y límites sin redondear para decidir', () {
+    for (final e in <double, CategoriaPt>{
+      -3.001: CategoriaPt.severa, -3: CategoriaPt.moderada,
+      -2.001: CategoriaPt.moderada, -2: CategoriaPt.riesgo,
+      -1.001: CategoriaPt.riesgo, -1: CategoriaPt.adecuado,
+      1: CategoriaPt.adecuado, 1.001: CategoriaPt.riesgoExceso,
+      2: CategoriaPt.riesgoExceso, 2.001: CategoriaPt.sobrepeso,
+      3: CategoriaPt.sobrepeso, 3.001: CategoriaPt.obesidad,
+    }.entries) {
+      expect(CategoriaPt.de(e.key), e.value);
+      expect(evaluar(peso: 10 + e.key).observacion, contains(e.value.texto));
+    }
+    expect(evaluar(peso: 7.999).clasificacion, ClasificacionNutricional.rojo);
+    expect(evaluar(peso: 11.5).recomendacion, contains('valoración nutricional'));
+    expect(() => CategoriaPt.de(double.nan), throwsArgumentError);
+  });
+
+  test('Sin extrapolación fuera de longitud y talla OMS', () {
+    expect(CategoriaPt.enTabla(23, 45), isTrue);
+    expect(CategoriaPt.enTabla(23, 110), isTrue);
+    expect(CategoriaPt.enTabla(24, 65), isTrue);
+    expect(CategoriaPt.enTabla(59, 120), isTrue);
+    for (final par in [(23, 44.9), (23, 110.1), (24, 64.9), (59, 120.1)]) {
+      expect(() => servicio.evaluar(sexo: 'M', edadMeses: par.$1, pesoKg: 10,
+        tallaCm: par.$2, muacCm: 13, edema: false), throwsArgumentError);
+    }
+  });
+
+  test('Las barreras generan apoyo y no crean un diagnóstico', () {
+    final d = DecisionCampo(edema: false, respuestas: {
+      'transporte': 'No', 'mediacion': 'Sí', 'alerta': 'No evaluado',
     });
+    expect(d.urgente, isFalse);
+    expect(d.motivos, isEmpty);
+    expect(d.apoyos, hasLength(2));
+    expect(DecisionCampo(edema: false, respuestas: {}).visible, isFalse);
+  });
+
+  test('Aviso local independiente del semáforo y del texto libre', () {
+    final d = DecisionCampo(edema: false, respuestas: {
+      'alerta': 'Sí', 'rechazo': 'Sí', 'transporte': 'No',
+      'plan': 'Texto privado',
+    });
+    expect(d.urgente, isTrue);
+    expect(d.texto, contains('urgencias'));
+    expect(d.texto, contains('traslado'));
+    expect(d.texto, isNot(contains('Texto privado')));
+    expect(DecisionCampo(edema: true, respuestas: {}).urgente, isTrue);
+    for (final k in ['rechazo', 'liquidos']) {
+      expect(DecisionCampo(edema: false, respuestas: {k:'Sí'}).accion,
+        contains('valoración inmediata'));
+    }
   });
 
   group('MUAC (Resolución 2465: < 11,5 cm es criterio independiente)', () {

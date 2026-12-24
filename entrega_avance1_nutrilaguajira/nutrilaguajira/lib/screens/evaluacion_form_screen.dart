@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../services/decision_campo.dart';
+import '../widgets/aviso_campo.dart';
 
 import '../data/models/control_nutricional.dart';
 import '../widgets/formulario_control.dart';
@@ -45,6 +47,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
   final _muac = TextEditingController();
 
   ControlNutricional? _control;
+  Map<String, String> _respuestas = const {};
   bool _edema = false;
   bool _guardando = false;
   bool _obteniendoGps = false;
@@ -217,6 +220,19 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Evaluación antropométrica')),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .26),
+          child: SingleChildScrollView(
+            primary: false,
+            child: AvisoCampo(DecisionCampo(
+              edema: _edema,
+              respuestas: _respuestas,
+            )),
+          ),
+        ),
+      ),
       body: SafeArea(
         child: Form(
           key: _formKey,
@@ -299,12 +315,21 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]')),
                   ],
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Talla (cm) *',
-                    helperText: 'Entre 30 y 130 cm',
+                    helperText: _edadMeses < 24
+                        ? 'Longitud acostado · 45 a 110 cm'
+                        : 'Talla de pie · 65 a 120 cm',
                     suffixText: 'cm',
                   ),
-                  validator: Validadores.talla,
+                  validator: (v) {
+                    final error = Validadores.talla(v);
+                    if (error != null) return error;
+                    if (!CategoriaPt.enTabla(_edadMeses, Validadores.parseNumero(v!)!)) {
+                      return 'Fuera de tabla OMS. Verifica edad y medida.';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
@@ -419,6 +444,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
                   edad: _edadMeses,
                   inicial: _control,
                   onChanged: (v) => _control = v,
+                  onRespuestas: (v) => setState(() => _respuestas = v),
                 ),
                 const SizedBox(height: 24),
                 FilledButton.icon(

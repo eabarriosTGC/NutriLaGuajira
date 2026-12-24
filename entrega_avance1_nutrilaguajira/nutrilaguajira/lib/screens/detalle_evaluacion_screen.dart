@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../services/decision_campo.dart';
+import '../widgets/aviso_campo.dart';
 
 import '../data/models/control_nutricional.dart';
 
@@ -64,6 +66,7 @@ class DetalleEvaluacionScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final decision = DecisionCampo.de(evaluacion);
     final esquema = Theme.of(context).colorScheme;
     final clasificacion = ClasificacionNutricional.desdeClave(evaluacion.color);
     final recomendacion = NutricionService.recomendacionPara(
@@ -77,6 +80,15 @@ class DetalleEvaluacionScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (decision.visible) AvisoCampo(decision),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                DecisionCampo.lectura(evaluacion),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            const Text('Semáforo de déficit · P/T, perímetro braquial y edema'),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(18),
@@ -276,7 +288,7 @@ class DetalleEvaluacionScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      recomendacion,
+                      decision.orientar(evaluacion, recomendacion),
                       style: const TextStyle(fontSize: 15, height: 1.4),
                     ),
                   ],

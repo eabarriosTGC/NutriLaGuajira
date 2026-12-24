@@ -1,6 +1,6 @@
 /// Formato de Z-scores para la interfaz, reportes y observaciones.
 ///
-/// Redondea a 2 decimales (la misma precisión con la que se clasifica) y evita
+/// Redondea a 2 decimales solo para presentación y evita
 /// el artefacto `-0.00` cuando el valor es negativo pero menor que 0.005 en
 /// magnitud.
 String formatearZ(double z) {

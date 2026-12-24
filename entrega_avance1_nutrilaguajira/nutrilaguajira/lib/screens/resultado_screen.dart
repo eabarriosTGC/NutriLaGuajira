@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../services/decision_campo.dart';
+import '../widgets/aviso_campo.dart';
 
 import '../data/models/evaluacion.dart';
 import '../services/fechas.dart';
@@ -37,6 +39,7 @@ class ResultadoScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final decision = DecisionCampo.de(evaluacion);
     final esquema = Theme.of(context).colorScheme;
     final fondo = Semaforo.fondo(_clasificacion);
     final colorTexto = Semaforo.texto(_clasificacion);
@@ -47,6 +50,15 @@ class ResultadoScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (decision.visible) AvisoCampo(decision),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                DecisionCampo.lectura(evaluacion),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            const Text('Semáforo de déficit · P/T, perímetro braquial y edema'),
             // ---------------------------------------------------- semáforo
             Container(
               width: double.infinity,
@@ -74,7 +86,9 @@ class ResultadoScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    descripcionClasificacion(_clasificacion),
+                    decision.motivos.isNotEmpty
+                        ? 'Prioriza el aviso de atención'
+                        : descripcionClasificacion(_clasificacion),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 16,
@@ -207,7 +221,7 @@ class ResultadoScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      resultado.recomendacion,
+                      decision.orientar(evaluacion, resultado.recomendacion),
                       style: const TextStyle(fontSize: 15, height: 1.4),
                     ),
                   ],

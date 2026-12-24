@@ -3,13 +3,14 @@ import 'dart:math' as math;
 import '../data/models/referencia_edad.dart';
 import '../data/models/referencia_who.dart';
 import 'formato_z.dart';
+import 'decision_campo.dart';
 
 /// Clasificacion del semaforo nutricional.
 ///
 /// La severidad se usa para combinar criterios: cuando el Z-score y el MUAC
 /// no coinciden se conserva el criterio MAS GRAVE (criterio de seguridad).
 enum ClasificacionNutricional {
-  verde('VERDE', 'Estado nutricional adecuado', 0),
+  verde('VERDE', 'Sin alerta de déficit por medidas', 0),
   amarillo('AMARILLO', 'Riesgo de desnutrición', 1),
   rojo('ROJO', 'Desnutrición aguda', 2);
 
@@ -113,7 +114,7 @@ class ResultadoNutricional {
 ///
 /// Tambien calcula Talla/Edad y Peso/Edad con referencias LMS por edad, pero
 /// esos indices son **informativos**: el semaforo se clasifica solo con
-/// Peso/Talla + MUAC + edema (regla clinica aprobada).
+/// Peso/Talla + MUAC + edema.
 ///
 /// No depende de Flutter ni de SQLite: recibe las tablas de referencia por
 /// inyeccion; las tablas oficiales viven en CSV y pueden actualizarse sin
@@ -312,6 +313,9 @@ class NutricionService {
   }) {
     if (validarRangos) _validarRangos(pesoKg, tallaCm, muacCm, edadMeses);
 
+    if (validarRangos && !CategoriaPt.enTabla(edadMeses, tallaCm)) {
+      throw ArgumentError('Medida fuera de la referencia OMS para esta edad');
+    }
     final referencia = referenciaPara(
       sexo: sexo,
       tallaCm: tallaCm,
@@ -331,11 +335,13 @@ class NutricionService {
     );
 
     final criterios = <String>[];
-    // Se clasifica con el Z redondeado a 2 decimales (los mismos que se
-    // muestran y se guardan). Sin esto, el error de coma flotante empuja
-    // casos limite como -2.0000000000000009 a la categoria siguiente aunque
-    // en pantalla se lea "-2.00".
-    final porZ = _clasificarPorZ(_redondearZ(z));
+    final categoria = CategoriaPt.de(z);
+    final porZ = switch (categoria) {
+      CategoriaPt.severa || CategoriaPt.moderada => ClasificacionNutricional.rojo,
+      CategoriaPt.riesgo => ClasificacionNutricional.amarillo,
+      _ => ClasificacionNutricional.verde,
+    };
+    if (!edema) criterios.add('P/T (2465, cuadro 2): ${categoria.texto}.');
 
     criterios.add(
       'P/T: ${pesoKg.toStringAsFixed(2)} kg con L '
@@ -412,7 +418,10 @@ class NutricionService {
     return ResultadoNutricional(
       zPesoTalla: z,
       clasificacion: clasificacion,
-      recomendacion: recomendacionPara(clasificacion, edema: edema),
+      recomendacion: clasificacion != ClasificacionNutricional.rojo &&
+              categoria.index > CategoriaPt.adecuado.index
+          ? 'Solicita valoración nutricional del peso para la talla.'
+          : recomendacionPara(clasificacion, edema: edema),
       criterios: criterios,
       referencia: referencia,
       muacEvaluado: muacEvaluado,
@@ -420,16 +429,6 @@ class NutricionService {
       zTallaEdad: zTallaEdad,
       zPesoEdad: zPesoEdad,
     );
-  }
-
-  /// Redondeo a 2 decimales para clasificar (misma precision que la UI).
-  static double _redondearZ(double z) => (z * 100).roundToDouble() / 100;
-
-  ClasificacionNutricional _clasificarPorZ(double z) {
-    if (z < zRojoSevero) return ClasificacionNutricional.rojo;
-    if (z < zRojoModerado) return ClasificacionNutricional.rojo;
-    if (z < zAmarillo) return ClasificacionNutricional.amarillo;
-    return ClasificacionNutricional.verde;
   }
 
   ClasificacionNutricional _clasificarPorMuac(double muacCm) {
