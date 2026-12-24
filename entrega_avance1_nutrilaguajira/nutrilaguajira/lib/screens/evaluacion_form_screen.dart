@@ -18,6 +18,9 @@ import '../services/fechas.dart';
 import '../services/localizacion_service.dart';
 import '../services/validadores.dart';
 import 'resultado_screen.dart';
+import '../data/repositorio.dart';
+import '../services/uuid_local.dart';
+import 'gestion_screen.dart';
 
 /// Formulario de evaluación antropométrica.
 ///
@@ -49,7 +52,49 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
 
   ControlNutricional? _control;
   Map<String, String> _respuestas = const {};
+  final _borrador=generarUuidLocal('captura');
+  final _pendientes=<String,DateTime>{};
+  final _registrados=<String>{};
+  Future<void> _escritura=Future.value();
+  bool _fallo=false;
   bool _edema = false;
+
+  void _detectar([DecisionCampo? finalizada]){
+    if(!AppServices.listo)return;
+    final d=finalizada??DecisionCampo(edema:_edema,respuestas:_respuestas);
+    final uid=widget.nino.autorUid;
+    final id=widget.nino.id;
+    for(final motivo in [...d.motivos,...d.apoyos]){
+      if(_registrados.contains(motivo)||_pendientes.containsKey(motivo))continue;
+      _pendientes[motivo]=DateTime.now();
+    }
+    if(_pendientes.isEmpty)return;
+    final alertas=Map.of(_pendientes);
+    _escritura=_escritura.then((_)async{
+      for(final a in alertas.entries){
+        if(_registrados.contains(a.key))continue;
+        try{
+          if(uid==null||id==null)throw StateError('Falta identidad de captura');
+          const minutos=int.fromEnvironment('SLA_APOYO_MINUTOS');
+          final apoyo=a.key.startsWith('Coordina ')||a.key.startsWith('Solicita mediación');
+          await AppServices.repo.detectar(uid:uid,nino:id,borrador:_borrador,
+            motivo:a.key,ahora:a.value,plazo:apoyo?(minutos>0?const Duration(minutes:minutos):null):Duration.zero);
+          _registrados.add(a.key);
+          _pendientes.remove(a.key);
+        }catch(_){_fallo=true;}
+      }
+      if(_pendientes.isEmpty)_fallo=false;
+      if(mounted)setState((){});
+    });
+  }
+
+  Future<void> _abrirGestion()async{
+    await _escritura;
+    if(!mounted||_fallo||!AppServices.listo)return;
+    final uid=widget.nino.autorUid;
+    if(uid==null||uid!=AppServices.repo.autorActual)return;
+    await Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>GestionScreen(AppServices.repo,uid)));
+  }
   bool _guardando = false;
   bool _obteniendoGps = false;
   Coordenada? _coordenada;
@@ -159,7 +204,10 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
         autorUid: widget.nino.autorUid,
       );
 
-      final id = await AppServices.repo.insertarEvaluacion(evaluacion);
+      _detectar(DecisionCampo.de(evaluacion));
+      await _escritura;
+      if(_fallo)throw StateError('No se guardaron las alertas. Reintenta.');
+      final id = await AppServices.repo.insertarEvaluacion(evaluacion,borrador:_borrador);
 
       // Best-effort (RF-10): si la evaluación es ROJA, encolar una alerta.
       // Es una inserción local, no un envío; si falla, el dato clínico ya
@@ -219,7 +267,9 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
     final esquema = Theme.of(context).colorScheme;
     final nino = widget.nino;
 
-    return Scaffold(
+    return PopScope(
+      canPop:_pendientes.isEmpty&&!_guardando,
+      child:Scaffold(
       appBar: AppBar(title: const Text('Evaluación antropométrica')),
       bottomNavigationBar: SafeArea(
         top: false,
@@ -229,13 +279,16 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
           ),
           child: SingleChildScrollView(
             primary: false,
-            child: AvisoCampo(
-              DecisionCampo(edema: _edema, respuestas: _respuestas),
-            ),
+            child: Column(mainAxisSize: MainAxisSize.min,children:[
+              if(_fallo)TextButton(onPressed:()=>_detectar(),child:const Text('Error al guardar alerta · Reintentar')),
+              AvisoCampo(DecisionCampo(edema: _edema, respuestas: _respuestas)),
+              if(_pendientes.isNotEmpty&&!_fallo)const Text('Guardando alerta en el teléfono…'),
+              if(_registrados.isNotEmpty)TextButton(onPressed:_abrirGestion,child:const Text('Ver gestión · Quitar una marca no borra la alerta')),
+            ]),
           ),
         ),
       ),
-      body: SafeArea(
+      body: AbsorbPointer(absorbing:_guardando,child:SafeArea(
         child: Form(
           key: _formKey,
           // Mantener las mediciones montadas incluso al final de un control largo.
@@ -358,7 +411,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
                 Card(
                   child: SwitchListTile(
                     value: _edema,
-                    onChanged: (valor) => setState(() => _edema = valor),
+                    onChanged: (valor) {setState(() => _edema = valor);_detectar();},
                     title: const Text('Edema bilateral'),
                     subtitle: const Text(
                       'Hinchazón en ambos pies. Si está presente, el resultado '
@@ -449,7 +502,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
                   edad: _edadMeses,
                   inicial: _control,
                   onChanged: (v) => _control = v,
-                  onRespuestas: (v) => setState(() => _respuestas = v),
+                  onRespuestas: (v) {setState(() => _respuestas = v);_detectar();},
                 ),
                 const SizedBox(height: 24),
                 FilledButton.icon(
@@ -480,6 +533,6 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
           ),
         ),
       ),
-    );
+    )));
   }
 }

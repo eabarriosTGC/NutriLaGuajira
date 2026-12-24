@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'gestion_screen.dart';
 
 import '../app_services.dart';
 import '../data/models/resumen_zona.dart';
@@ -210,6 +211,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               return ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  if (AppServices.listo && _repo?.autorActual!=null)
+                    ColaGestion(_repo!,_repo!.autorActual!,key:ValueKey(_repo!.autorActual)),
                   DashboardPromotor(
                     nombrePromotor: Sesion.nombre,
                     estadoSync: _estadoSync,

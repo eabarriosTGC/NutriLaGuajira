@@ -6,6 +6,13 @@ class ControlNutricional {
   final Map<String, String> datos;
   static const opciones = ['Sí', 'No', 'No evaluado'];
   static const signos = {
+    'convulsiones': 'Convulsiones en las últimas 72 horas',
+    'vomitaTodo': 'Vomita todo lo que ingiere',
+    'vomitoPersistente': 'Vómito persistente',
+    'fiebreActual': 'Fiebre actual',
+    'deshidratacion': 'Signos de deshidratación',
+    'respiracion': 'Respiración rápida o difícil',
+    'noLacta': 'No puede beber o lactar',
     'delgadez': 'Delgadez visible',
     'piel': 'Cambios en la piel',
     'diarrea': 'Diarrea en la última semana',

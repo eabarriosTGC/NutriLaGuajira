@@ -1,7 +1,7 @@
 name: Decisión en campo
 on:
   push:
-    branches: [feat/decision-campo]
+    branches: [feat/decision-campo, feat/gestion-alertas]
     paths-ignore: ['docs/**']
 permissions:
   contents: read

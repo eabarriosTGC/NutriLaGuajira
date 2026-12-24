@@ -27,7 +27,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 15;
+  static const int versionEsquema = 16;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -413,6 +413,27 @@ class DbNutriLaGuajira {
         );
       }
     }
+    if (oldVersion < 16) await _gestion(db);
+  }
+
+  static Future<void> _gestion(Database db) async {
+    await db.execute("""
+      CREATE TABLE IF NOT EXISTS gestiones (
+        id TEXT PRIMARY KEY, autor TEXT NOT NULL, nino INTEGER NOT NULL REFERENCES ninos(id),
+        borrador TEXT NOT NULL, motivo TEXT NOT NULL, inicio INTEGER NOT NULL,
+        limite INTEGER, fase TEXT NOT NULL DEFAULT 'Detectada', accion TEXT,
+        evaluacion INTEGER REFERENCES evaluaciones(id), revision INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(autor,borrador,motivo)
+      )
+    """);
+    await db.execute("""
+      CREATE TABLE IF NOT EXISTS eventos_gestion (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, gestion TEXT NOT NULL REFERENCES gestiones(id),
+        autor TEXT NOT NULL, instante INTEGER NOT NULL, accion TEXT NOT NULL,
+        evidencia TEXT NOT NULL
+      )
+    """);
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_gestion_eventos ON eventos_gestion(gestion,id)');
   }
 
   static const _seguimientos = """
@@ -939,6 +960,7 @@ class DbNutriLaGuajira {
   }
 
   Future<void> _onCreate(Database db, int version) async {
+    await _gestion(db);
     const batch = <String>[
       _seguimientos,
       _indiceSeguimientos,

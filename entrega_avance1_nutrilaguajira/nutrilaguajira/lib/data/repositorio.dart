@@ -13,6 +13,7 @@ import 'models/resumen_zona.dart';
 import '../services/uuid_local.dart';
 
 part 'seguimiento.dart';
+part 'gestion.dart';
 part 'respaldo_agenda.dart';
 
 /// Resultado de importar una página del historial remoto.
@@ -237,7 +238,7 @@ class Repositorio {
     return Evaluacion.fromMap(filas.first);
   }
 
-  Future<int> insertarEvaluacion(Evaluacion evaluacion) async {
+  Future<int> insertarEvaluacion(Evaluacion evaluacion, {String? borrador}) async {
     final base = await _base;
     // La evaluación hereda la autoría del infante, nunca la de la cuenta que
     // esté activa en ese instante. Así la relación niño–evaluación (y su
@@ -277,7 +278,15 @@ class Repositorio {
       'autor_uid': autorNino,
       'origen': evaluacion.origen ?? 'nutrilaguajira-movil',
     }..remove('id');
-    return base.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
+    if (borrador == null) return base.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
+    return base.transaction((tx) async {
+      if (_autorActual != autorNino) throw StateError('Sesión modificada');
+      final id = await tx.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
+      await tx.update('gestiones', {'evaluacion': id},
+        where: 'autor=? AND nino=? AND borrador=? AND evaluacion IS NULL',
+        whereArgs: [autorNino,evaluacion.ninoId,borrador]);
+      return id;
+    });
   }
 
   // ------------------------------------------------- recuperación de historial
