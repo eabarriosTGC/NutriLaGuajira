@@ -8,8 +8,7 @@ class CalidadMedida {
   final double? segunda, tercera, sensibilidad;
   int _g(double kg) => (kg * 1000).round();
   bool _valido(double? kg) => kg != null && kg >= 0.5 && kg <= 30;
-  int? get diferencia =>
-      !_valido(peso) || !_valido(segunda)
+  int? get diferencia => !_valido(peso) || !_valido(segunda)
       ? null
       : (_g(peso) - _g(segunda!)).abs();
   bool get repetir =>

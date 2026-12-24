@@ -1,7 +1,10 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nutrilaguajira/screens/evaluacion_form_screen.dart';
+import 'package:nutrilaguajira/screens/gestion_screen.dart';
 import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
 import 'package:nutrilaguajira/data/models/nino.dart';
 import 'package:nutrilaguajira/data/models/evaluacion.dart';
@@ -53,6 +56,48 @@ void main() {
     expect(await repo.gestiones('ana'), isEmpty);
     expect((await repo.ninoPorId(id))?.nombres, 'Ejemplo');
     expect(await (await db.bd).getVersion(), 16);
+  });
+
+  testWidgets('del formulario sin guardar a la cola tras reabrir SQLite', (
+    t,
+  ) async {
+    final nino = await t.runAsync(() => repo.ninoPorId(id));
+    await t.pumpWidget(
+      MaterialApp(
+        home: EvaluacionFormScreen(nino: nino!, repoGestion: repo),
+      ),
+    );
+    Future<void> esperar(Finder texto) async {
+      for (int i = 0; i < 100 && texto.evaluate().isEmpty; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await t.pump();
+      }
+      expect(texto, findsOneWidget);
+    }
+
+    final edema = find.text('Edema bilateral');
+    await t.ensureVisible(edema);
+    await t.tap(edema);
+    await t.pump();
+    await esperar(find.textContaining('Ver gestión ·'));
+    await t.ensureVisible(edema);
+    await t.tap(edema);
+    await t.pumpAndSettle();
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.runAsync(db.cerrar);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ColaGestion(repo, 'ana')),
+      ),
+    );
+    await esperar(find.text('Alertas por gestionar · 1'));
+    await t.tap(find.text('Alertas por gestionar · 1'));
+    await t.pump();
+    await esperar(find.textContaining('Borrador sin evaluación'));
+    expect(find.textContaining('Ejemplo · Edema bilateral'), findsOneWidget);
+    await t.pumpWidget(const SizedBox.shrink());
   });
 
   final hora = DateTime.utc(2026, 12, 24, 10);

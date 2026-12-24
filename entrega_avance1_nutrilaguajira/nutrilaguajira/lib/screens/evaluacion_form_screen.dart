@@ -32,10 +32,12 @@ class EvaluacionFormScreen extends StatefulWidget {
     super.key,
     required this.nino,
     this.ahora,
+    this.repoGestion,
     this.volverAFicha = false,
   });
 
   final Nino nino;
+  final Repositorio? repoGestion;
   final bool volverAFicha;
 
   /// Inyectable para pruebas; por defecto usa DateTime.now().
@@ -87,8 +89,12 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
   bool _fallo = false;
   bool _edema = false;
 
+  Repositorio? get _repoGestion =>
+      widget.repoGestion ?? (AppServices.listo ? AppServices.repo : null);
+
   void _detectar([DecisionCampo? finalizada]) {
-    if (!AppServices.listo) return;
+    final repo = _repoGestion;
+    if (repo == null) return;
     final d =
         finalizada ?? DecisionCampo(edema: _edema, respuestas: _respuestas);
     final uid = widget.nino.autorUid;
@@ -112,7 +118,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
           final apoyo =
               a.key.startsWith('Coordina ') ||
               a.key.startsWith('Solicita mediación');
-          await AppServices.repo.detectar(
+          await repo.detectar(
             uid: uid,
             nino: id,
             borrador: _borrador,
@@ -135,13 +141,15 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
 
   Future<void> _abrirGestion() async {
     await _escritura;
-    if (!mounted || _fallo || !AppServices.listo) return;
+    if (!mounted || _fallo) return;
+    final repo = _repoGestion;
+    if (repo == null) return;
     final uid = widget.nino.autorUid;
-    if (uid == null || uid != AppServices.repo.autorActual) return;
+    if (uid == null || uid != repo.autorActual) return;
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => GestionScreen(AppServices.repo, uid),
+        builder: (_) => GestionScreen(repo, uid),
       ),
     );
   }
