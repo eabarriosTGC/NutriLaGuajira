@@ -36,7 +36,7 @@ class BaseProtegida {
       if (await previo.exists()) await previo.delete();
     }
     // La base original se mantiene hasta haber reabierto y verificado la copia.
-    final antes = await openDatabase(ruta, singleInstance:false);
+    final antes = await openDatabase(ruta, singleInstance: false);
     late int version;
     try {
       await antes.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
@@ -47,59 +47,94 @@ class BaseProtegida {
     } finally {
       await antes.close();
     }
-    final nueva = await cifrado.openDatabase(copia.path,password:clave,
-        singleInstance:false,onConfigure:_motor);
+    final nueva = await cifrado.openDatabase(
+      copia.path,
+      password: clave,
+      singleInstance: false,
+      onConfigure: _motor,
+    );
     try {
       await nueva.rawQuery('PRAGMA journal_mode=DELETE');
       await nueva.execute('PRAGMA foreign_keys=OFF');
-      await nueva.execute("ATTACH DATABASE ? AS legado KEY ''",[ruta]);
+      await nueva.execute('DROP TABLE IF EXISTS android_metadata');
+      await nueva.execute("ATTACH DATABASE ? AS legado KEY ''", [ruta]);
       await nueva.rawQuery("SELECT sqlcipher_export('main','legado')");
       await nueva.setVersion(version);
-      final tablas=await nueva.rawQuery("SELECT name FROM legado.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
-      for(final fila in tablas){
-        final nombre=(fila['name'] as String).replaceAll('"','""');
-        final conteo=await nueva.rawQuery('SELECT (SELECT count(*) FROM main."$nombre") = (SELECT count(*) FROM legado."$nombre") AS coincide');
-        if(conteo.single['coincide']!=1)throw StateError('Copia incompleta');
+      final tablas = await nueva.rawQuery(
+        "SELECT name FROM legado.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+      );
+      for (final fila in tablas) {
+        final nombre = (fila['name'] as String).replaceAll('"', '""');
+        final conteo = await nueva.rawQuery(
+          'SELECT (SELECT count(*) FROM main."$nombre") = (SELECT count(*) FROM legado."$nombre") AS coincide',
+        );
+        if (conteo.single['coincide'] != 1) {
+          throw StateError('Copia incompleta');
+        }
       }
       await nueva.execute('DETACH DATABASE legado');
     } finally {
       await nueva.close();
     }
-    if(await _plana(copia))throw StateError('Copia sin protección');
-    final prueba=await cifrado.openDatabase(copia.path,password:clave,singleInstance:false,onConfigure:_motor);
-    try{
-      final integridad=await prueba.rawQuery('PRAGMA integrity_check');
-      if(await prueba.getVersion()!=version||integridad.single.values.first!='ok'){
+    if (await _plana(copia)) throw StateError('Copia sin protección');
+    final prueba = await cifrado.openDatabase(
+      copia.path,
+      password: clave,
+      singleInstance: false,
+      onConfigure: _motor,
+    );
+    try {
+      final integridad = await prueba.rawQuery('PRAGMA integrity_check');
+      if (await prueba.getVersion() != version ||
+          integridad.single.values.first != 'ok') {
         throw StateError('Copia inválida');
       }
-    }finally{await prueba.close();}
-    for(final rutaBase in [ruta,copia.path]){
-      for(final ext in ['-wal','-shm','-journal']){
-        if(await File('$rutaBase$ext').exists())throw StateError('Transacción pendiente');
+    } finally {
+      await prueba.close();
+    }
+    for (final rutaBase in [ruta, copia.path]) {
+      for (final ext in ['-wal', '-shm', '-journal']) {
+        if (await File('$rutaBase$ext').exists()) {
+          throw StateError('Transacción pendiente');
+        }
       }
     }
     await copia.rename(ruta);
   }
 
-  static Future<Database> abrir(String ruta,OpenDatabaseOptions opciones)async{
-    try{
-      final archivo=File(ruta);
-      final existe=await archivo.exists();
-      final plana=existe&&await _plana(archivo);
-      var clave=await _almacen.read(key:_id);
-      if(clave==null){
-        if(existe&&!plana)throw StateError('Clave ausente');
-        final random=Random.secure();
-        clave=base64UrlEncode(List.generate(32,(_)=>random.nextInt(256)));
-        await _almacen.write(key:_id,value:clave);
-        if(await _almacen.read(key:_id)!=clave)throw StateError('No se guardó la clave');
+  static Future<Database> abrir(
+    String ruta,
+    OpenDatabaseOptions opciones, {bool diagnosticoFicticio=false,}
+  ) async {
+    try {
+      final archivo = File(ruta);
+      final existe = await archivo.exists();
+      final plana = existe && await _plana(archivo);
+      var clave = await _almacen.read(key: _id);
+      if (clave == null) {
+        if (existe && !plana) throw StateError('Clave ausente');
+        final random = Random.secure();
+        clave = base64UrlEncode(List.generate(32, (_) => random.nextInt(256)));
+        await _almacen.write(key: _id, value: clave);
+        if (await _almacen.read(key: _id) != clave) {
+          throw StateError('No se guardó la clave');
+        }
       }
-      if(clave.length!=44)throw StateError('Clave inválida');
-      if(plana)await _migrar(archivo,clave);
-      return await cifrado.openDatabase(ruta,password:clave,version:opciones.version,
-        onConfigure:_motor,onCreate:opciones.onCreate,onUpgrade:opciones.onUpgrade);
-    }catch(_){
-      throw StateError('No se pudo abrir la base protegida. Conserva la instalación y solicita asistencia. No borres los datos.');
+      if (clave.length != 44) throw StateError('Clave inválida');
+      if (plana) await _migrar(archivo, clave);
+      return await cifrado.openDatabase(
+        ruta,
+        password: clave,
+        version: opciones.version,
+        onConfigure: _motor,
+        onCreate: opciones.onCreate,
+        onUpgrade: opciones.onUpgrade,
+      );
+    } catch (_) {
+      if (diagnosticoFicticio) rethrow;
+      throw StateError(
+        'No se pudo abrir la base protegida. Conserva la instalación y solicita asistencia. No borres los datos.',
+      );
     }
   }
 }

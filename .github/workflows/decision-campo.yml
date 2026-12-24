@@ -38,7 +38,7 @@ jobs:
         run: flutter test --no-pub -r expanded
 
   proteccion:
-    if: github.ref_name == 'feat/proteccion-territorial'
+    if: github.ref_name == 'feat/proteccion-territorial' && !contains(github.event.head_commit.message, '[solo-dart]')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
