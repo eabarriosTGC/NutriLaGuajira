@@ -37,7 +37,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
             content: Column(
               children: [
                 const Text(
-                  'Transcríbela en un lugar seguro fuera de este teléfono. No podrás recuperarla. No la compartas con el archivo.',
+                  'Esta clave es nueva y solo sirve para este archivo. Transcríbela fuera de este teléfono. No podrás recuperarla. No la compartas con el archivo.',
                 ),
                 SelectableText(copia.clave),
               ],
@@ -128,7 +128,7 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 const Text(
-                  'Solo alertas y acciones de esta cuenta. Guarda el archivo cifrado fuera del teléfono por un canal autorizado. Contiene datos sensibles. La consulta es de solo lectura y no restaura fichas.',
+                  'Necesitas la cuenta original y la clave de esta copia. Iniciar sesión no recupera la clave. Solo alertas y acciones de esta cuenta. Guarda el archivo cifrado fuera del teléfono por un canal autorizado. Contiene datos sensibles. La consulta es de solo lectura y no restaura fichas.',
                 ),
                 FilledButton(
                   onPressed: ocupado ? null : () => ejecutar(true),

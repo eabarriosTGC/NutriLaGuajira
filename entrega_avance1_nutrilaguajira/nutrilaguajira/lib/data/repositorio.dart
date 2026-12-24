@@ -1,3 +1,5 @@
+import 'package:crypto/crypto.dart' show sha256;
+import '../services/supervision.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 

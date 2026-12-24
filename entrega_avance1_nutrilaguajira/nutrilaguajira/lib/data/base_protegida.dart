@@ -28,7 +28,11 @@ class BaseProtegida {
     await db.execute('PRAGMA foreign_keys = ON');
   }
 
-  static Future<void> _migrar(File original, String clave, OpenDatabaseOptions opciones) async {
+  static Future<void> _migrar(
+    File original,
+    String clave,
+    OpenDatabaseOptions opciones,
+  ) async {
     final ruta = original.path;
     final copia = File('$ruta.nueva');
     for (final sufijo in ['', '-wal', '-shm', '-journal']) {

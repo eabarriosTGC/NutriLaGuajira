@@ -41,7 +41,10 @@ void main() {
     );
     final original = await openDatabase(path, readOnly: true);
     expect(await original.getVersion(), 16);
-    expect((await original.query('demo')).single['nota'], 'FICTICIA_URIBIA_123456');
+    expect(
+      (await original.query('demo')).single['nota'],
+      'FICTICIA_URIBIA_123456',
+    );
     await original.close();
     final opciones = OpenDatabaseOptions(
       version: 17,
@@ -114,7 +117,7 @@ void main() {
     await db.cerrar();
     db.configurarParaPruebas(ruta: ruta, cifrarEnsayo: true);
     final migrada = await db.bd;
-    expect(await migrada.getVersion(), 17);
+    expect(await migrada.getVersion(), 18);
     expect(await migrada.rawQuery('PRAGMA foreign_key_check'), isEmpty);
     final g = (await repo.gestiones('ana')).single;
     expect(g.evaluacion, isNull);
@@ -139,16 +142,24 @@ void main() {
     final lecturas = <int>[];
     for (var i = 0; i < 105; i++) {
       final reloj = Stopwatch()..start();
-      await repo.detectar(uid:'ana',nino:id,borrador:'ensayo-$i',motivo:'Ensayo',ahora:DateTime.now());
+      await repo.detectar(
+        uid: 'ana',
+        nino: id,
+        borrador: 'ensayo-$i',
+        motivo: 'Ensayo',
+        ahora: DateTime.now(),
+      );
       if (i >= 5) escrituras.add(reloj.elapsedMicroseconds);
       reloj.reset();
       final filas = await repo.gestiones('ana');
       if (i >= 5) lecturas.add(reloj.elapsedMicroseconds);
-      expect(filas, hasLength(i+2));
+      expect(filas, hasLength(i + 2));
     }
-    for(final serie in {'insertar':escrituras,'listar':lecturas}.entries){
-      final tiempos=serie.value..sort();
-      debugPrint('NLG_US ${serie.key} n=100 p50=${tiempos[49]} p95=${tiempos[94]}');
+    for (final serie in {'insertar': escrituras, 'listar': lecturas}.entries) {
+      final tiempos = serie.value..sort();
+      debugPrint(
+        'NLG_US ${serie.key} n=100 p50=${tiempos[49]} p95=${tiempos[94]}',
+      );
     }
   });
 }

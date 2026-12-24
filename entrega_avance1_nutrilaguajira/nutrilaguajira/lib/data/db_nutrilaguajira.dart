@@ -31,7 +31,7 @@ class DbNutriLaGuajira {
   static final DbNutriLaGuajira instance = DbNutriLaGuajira._();
 
   static const String nombreArchivo = 'nutrilaguajira.db';
-  static const int versionEsquema = 17;
+  static const int versionEsquema = 18;
 
   static const String tablaUsuarios = 'usuarios';
   static const String tablaNinos = 'ninos';
@@ -430,7 +430,7 @@ class DbNutriLaGuajira {
         );
       }
     }
-    if (oldVersion < 17) await _gestion(db);
+    if (oldVersion < 18) await _gestion(db);
   }
 
   static Future<void> _gestion(Database db) async {
@@ -455,6 +455,10 @@ class DbNutriLaGuajira {
     );
     final columnas = await db.rawQuery('PRAGMA table_info(gestiones)');
     for (final col in [
+      'politica TEXT',
+      'revision_minutos INTEGER',
+      'revision_hasta INTEGER',
+      'solicitud TEXT',
       'regla TEXT',
       'nivel TEXT',
       'institucion TEXT',
@@ -470,6 +474,15 @@ class DbNutriLaGuajira {
         await db.execute('ALTER TABLE gestiones ADD COLUMN $col');
       }
     }
+    await db.execute('CREATE TABLE IF NOT EXISTS identidad_cola (id INTEGER PRIMARY KEY, origen TEXT NOT NULL)');
+    await db.rawInsert('INSERT OR IGNORE INTO identidad_cola VALUES (1, ?)',[generarUuidLocal('inst')]);
+    final eventos=await db.rawQuery('PRAGMA table_info(eventos_gestion)');
+    for(final nombre in ['evento','dispositivo','padre','firma','responsable']){
+      if(!eventos.any((c)=>c['name']==nombre)){
+        await db.execute('ALTER TABLE eventos_gestion ADD COLUMN $nombre TEXT');
+      }
+    }
+    await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS evento_unico ON eventos_gestion(evento)');
     await db.execute(
       "UPDATE gestiones SET revision_pendiente=1 WHERE fase IN ('No aplica','Cerrada')",
     );

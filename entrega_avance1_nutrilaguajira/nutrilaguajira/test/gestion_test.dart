@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:cryptography/cryptography.dart' show Ed25519;
+import 'package:nutrilaguajira/services/supervision.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -55,7 +58,7 @@ void main() {
     await db.cerrar();
     expect(await repo.gestiones('ana'), isEmpty);
     expect((await repo.ninoPorId(id))?.nombres, 'Ejemplo');
-    expect(await (await db.bd).getVersion(), 17);
+    expect(await (await db.bd).getVersion(), 18);
   });
 
   testWidgets('del formulario sin guardar a la cola tras reabrir SQLite', (
@@ -105,7 +108,7 @@ void main() {
     borrador: 'b',
     motivo: nombre,
     ahora: hora,
-    perfil: '{"institucion":"Ensayo","territorios":{"Prueba":"+12025550123"},"plazos":{"rojo":[5,10,15]}}',
+    perfil: '{"institucion":"Ensayo","revisionMinutos":30,"version":"ensayo-1","territorios":{"Prueba":"+12025550123"},"plazos":{"rojo":[5,10,15]}}',
     nivel: 'rojo',
     regla: 'edema.v1',
     plazo: const Duration(minutes: 5),
@@ -307,6 +310,36 @@ void main() {
       repo.consultarResguardo('ana', copia.archivo, copia.clave),
       throwsA(anything),
     );
+  });
+  test('Firma sin red vinculada al revisor y al reto', ()async{
+    final algoritmo=Ed25519();
+    final par=await algoritmo.newKeyPair();
+    final publica=base64UrlEncode((await par.extractPublicKey()).bytes);
+    final directorio=jsonEncode({'Ensayo':{'Prueba':{'uid':'luis','publica':publica}}});
+    expect(Supervisor.para('Ensayo','Prueba','luis',directorio:directorio),isNull);
+    expect(Supervisor.para('Ensayo','Otra','ana',directorio:directorio),isNull);
+    final supervisor=Supervisor.para('Ensayo','Prueba','ana',directorio:directorio)!;
+    final cuerpo=utf8.encode(jsonEncode({'reto':'x','uid':'luis','aprobar':true,'motivo':'prueba'}));
+    final firma=await algoritmo.sign(cuerpo,keyPair:par);
+    final respuesta='${base64UrlEncode(cuerpo)}.${base64UrlEncode(firma.bytes)}';
+    expect((await supervisor.validar('x',respuesta)).aprobar,isTrue);
+    await expectLater(supervisor.validar('y',respuesta),throwsFormatException);
+  });
+  test('Orden causal, plazo congelado y rechazo de aprobación local',()async{
+    await detectar();
+    final inicial=await primera();
+    await repo.actuar(inicial,'Solicitar no aplica','Prueba');
+    final pendiente=await primera();
+    expect(pendiente.revisionHasta,isNotNull);
+    expect(pendiente.reto,isNot(inicial.reto));
+    expect(pendiente.politica,contains('ensayo-1'));
+    await repo.detectar(uid:'ana',nino:id,borrador:'b',motivo:'Edema',ahora:hora,perfil:'{}');
+    expect((await primera()).politica,inicial.politica);
+    final eventos=await repo.eventosGestion(pendiente);
+    expect(eventos.first['padre'],eventos.last['evento']);
+    expect(eventos.first['dispositivo'],isNotNull);
+    await expectLater(repo.revisarSolicitud(pendiente,'sin firma'),throwsA(anything));
+    expect((await primera()).activa,isTrue);
   });
   test('Signos estructurados antes de guardar', () {
     for (final k in [...DecisionCampo.criticos, ...DecisionCampo.revisar]) {
