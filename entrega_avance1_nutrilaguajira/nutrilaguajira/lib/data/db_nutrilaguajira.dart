@@ -47,6 +47,7 @@ class DbNutriLaGuajira {
   Database? _db;
   final List<Database> _conexionesAnteriores = [];
   String? _rutaOverride;
+  bool _cifrarEnsayo = false;
   List<ReferenciaWho>? _referenciasOverride;
   List<ReferenciaEdad>? _referenciasEdadOverride;
   bool _omitirSemilla = false;
@@ -58,6 +59,7 @@ class DbNutriLaGuajira {
     List<ReferenciaWho>? referencias,
     List<ReferenciaEdad>? referenciasEdad,
     bool omitirSemilla = false,
+    bool cifrarEnsayo = false,
   }) {
     // No se puede cerrar de forma asíncrona aquí: se conserva la conexión
     // anterior para cerrarla en [cerrar] y evitar archivos bloqueados en
@@ -65,6 +67,7 @@ class DbNutriLaGuajira {
     final actual = _db;
     if (actual != null) _conexionesAnteriores.add(actual);
     _rutaOverride = ruta;
+    _cifrarEnsayo = cifrarEnsayo;
     _referenciasOverride = referencias;
     _referenciasEdadOverride = referenciasEdad;
     _omitirSemilla = omitirSemilla;
@@ -95,7 +98,7 @@ class DbNutriLaGuajira {
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
-    if (Platform.isAndroid && _rutaOverride == null) {
+    if (Platform.isAndroid && (_rutaOverride == null || _cifrarEnsayo)) {
       return BaseProtegida.abrir(ruta, opciones);
     }
     return databaseFactory.openDatabase(ruta, options: opciones);

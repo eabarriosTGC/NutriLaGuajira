@@ -50,7 +50,9 @@ extension Resguardo on Repositorio {
     String clave,
   ) async {
     _validarCuenta(uid);
-    if (archivo.length < 28 || archivo.length > maxBytes || clave.length != 44) {
+    if (archivo.length < 28 ||
+        archivo.length > maxBytes ||
+        clave.length != 44) {
       throw const FormatException();
     }
     final aes = AesGcm.with256bits();

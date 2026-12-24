@@ -110,25 +110,36 @@ void main() {
     regla: 'edema.v1',
     plazo: const Duration(minutes: 5),
   );
-  test('v16 conserva alertas, cierres y evidencias sin inferir su ruta', () async {
-    await detectar();
-    final base = await db.bd;
-    await base.update('gestiones', {'fase': 'Cerrada'});
-    for (final columna in [
-      'regla', 'nivel', 'institucion', 'territorio', 'destino',
-      'notificar', 'remitir', 'atender', 'revision_pendiente', 'fuera_tabla',
-    ]) {
-      await base.execute('ALTER TABLE gestiones DROP COLUMN $columna');
-    }
-    await base.setVersion(16);
-    await db.cerrar();
-    final g = (await repo.gestiones('ana')).single;
-    expect(g.descripcion, contains('administrativamente'));
-    expect(g.revisar, isTrue);
-    expect(g.sms, isNull);
-    expect(g.proximo, isNull);
-    expect((await repo.eventosGestion(g)).single['accion'], 'Detectada');
-  });
+  test(
+    'v16 conserva alertas, cierres y evidencias sin inferir su ruta',
+    () async {
+      await detectar();
+      final base = await db.bd;
+      await base.update('gestiones', {'fase': 'Cerrada'});
+      for (final columna in [
+        'regla',
+        'nivel',
+        'institucion',
+        'territorio',
+        'destino',
+        'notificar',
+        'remitir',
+        'atender',
+        'revision_pendiente',
+        'fuera_tabla',
+      ]) {
+        await base.execute('ALTER TABLE gestiones DROP COLUMN $columna');
+      }
+      await base.setVersion(16);
+      await db.cerrar();
+      final g = (await repo.gestiones('ana')).single;
+      expect(g.descripcion, contains('administrativamente'));
+      expect(g.revisar, isTrue);
+      expect(g.sms, isNull);
+      expect(g.proximo, isNull);
+      expect((await repo.eventosGestion(g)).single['accion'], 'Detectada');
+    },
+  );
   Future<Gestion> primera() async => (await repo.gestiones('ana')).first;
   test(
     'Borrador, deduplicación, SLA, reapertura y asociación al guardar',
