@@ -1,7 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:cryptography/cryptography.dart' show AesGcm, SecretBox, SecretKey;
+
+import 'package:cryptography/cryptography.dart'
+    show AesGcm, SecretBox, SecretKey;
+
 import '../services/ruta_alerta.dart';
+
 import 'package:sqflite/sqflite.dart';
 
 import 'db_nutrilaguajira.dart';
@@ -294,7 +298,7 @@ class Repositorio {
       final id = await tx.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
       await tx.update(
         'gestiones',
-        {'evaluacion': id, 'fuera_tabla':0},
+        {'evaluacion': id, 'fuera_tabla': 0},
         where: 'autor=? AND nino=? AND borrador=? AND evaluacion IS NULL',
         whereArgs: [autorNino, evaluacion.ninoId, borrador],
       );

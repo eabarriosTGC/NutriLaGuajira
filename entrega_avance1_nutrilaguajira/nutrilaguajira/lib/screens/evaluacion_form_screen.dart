@@ -92,14 +92,18 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
   Repositorio? get _repoGestion =>
       widget.repoGestion ?? (AppServices.listo ? AppServices.repo : null);
 
-  void _detectar([DecisionCampo? finalizada,bool amarillo=false]) {
+  void _detectar([DecisionCampo? finalizada, bool amarillo = false]) {
     final repo = _repoGestion;
     if (repo == null) return;
     final d =
         finalizada ?? DecisionCampo(edema: _edema, respuestas: _respuestas);
     final uid = widget.nino.autorUid;
     final id = widget.nino.id;
-    for (final motivo in [...d.motivos, ...d.apoyos,if(amarillo)'Tamizaje amarillo']) {
+    for (final motivo in [
+      ...d.motivos,
+      ...d.apoyos,
+      if (amarillo) 'Tamizaje amarillo',
+    ]) {
       if (_registrados.contains(motivo) || _pendientes.containsKey(motivo)) {
         continue;
       }
@@ -115,16 +119,19 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
             throw StateError('Falta identidad de captura');
           }
           const minutos = int.fromEnvironment('SLA_APOYO_MINUTOS');
-          final clave=DecisionCampo.regla(a.key);
-          final nivel=DecisionCampo.nivel(clave);
+          final clave = DecisionCampo.regla(a.key);
+          final nivel = DecisionCampo.nivel(clave);
           await repo.detectar(
             uid: uid,
             nino: id,
             borrador: _borrador,
             motivo: a.key,
             ahora: a.value,
-            regla:'$clave.v1',nivel:nivel,
-            plazo: clave=='tamizajeAmarillo'?null:nivel=='apoyo'
+            regla: '$clave.v1',
+            nivel: nivel,
+            plazo: clave == 'tamizajeAmarillo'
+                ? null
+                : nivel == 'apoyo'
                 ? (minutos > 0 ? const Duration(minutes: minutos) : null)
                 : Duration.zero,
           );
@@ -204,14 +211,25 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
     final invalidos = _formKey.currentState!.validateGranularly();
     if (invalidos.isNotEmpty) {
       FocusScope.of(context).unfocus();
-      final medida=Validadores.parseNumero(_talla.text);
-      final uid=widget.nino.autorUid;
-      final repo=_repoGestion;
-      if(medida!=null && _edadValida && !CategoriaPt.enTabla(_edadMeses,medida) && repo!=null && uid!=null){
+      final medida = Validadores.parseNumero(_talla.text);
+      final uid = widget.nino.autorUid;
+      final repo = _repoGestion;
+      if (medida != null &&
+          _edadValida &&
+          !CategoriaPt.enTabla(_edadMeses, medida) &&
+          repo != null &&
+          uid != null) {
         await _escritura;
-        try{await repo.marcarFueraTabla(uid,_borrador);}
-        catch(_){if(mounted)_avisar('No se pudo marcar la medición fuera de referencia. Reintenta.');}
-        if(!mounted)return;
+        try {
+          await repo.marcarFueraTabla(uid, _borrador);
+        } catch (_) {
+          if (mounted) {
+            _avisar(
+              'No se pudo marcar la medición fuera de referencia. Reintenta.',
+            );
+          }
+        }
+        if (!mounted) return;
       }
       final campo = invalidos.first;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -273,7 +291,10 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
         autorUid: widget.nino.autorUid,
       );
 
-      _detectar(DecisionCampo.de(evaluacion),evaluacion.color.toLowerCase()=='amarillo');
+      _detectar(
+        DecisionCampo.de(evaluacion),
+        evaluacion.color.toLowerCase() == 'amarillo',
+      );
       await _escritura;
       if (_fallo) throw StateError('No se guardaron las alertas. Reintenta.');
       final id = await AppServices.repo.insertarEvaluacion(

@@ -450,13 +450,26 @@ class DbNutriLaGuajira {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_gestion_eventos ON eventos_gestion(gestion,id)',
     );
-    final columnas=await db.rawQuery('PRAGMA table_info(gestiones)');
-    for(final col in ['regla TEXT','nivel TEXT','institucion TEXT','territorio TEXT','destino TEXT','notificar INTEGER','remitir INTEGER','atender INTEGER','revision_pendiente INTEGER NOT NULL DEFAULT 0','fuera_tabla INTEGER NOT NULL DEFAULT 0']){
-      if(!columnas.any((c)=>c['name']==col.split(' ').first)){
+    final columnas = await db.rawQuery('PRAGMA table_info(gestiones)');
+    for (final col in [
+      'regla TEXT',
+      'nivel TEXT',
+      'institucion TEXT',
+      'territorio TEXT',
+      'destino TEXT',
+      'notificar INTEGER',
+      'remitir INTEGER',
+      'atender INTEGER',
+      'revision_pendiente INTEGER NOT NULL DEFAULT 0',
+      'fuera_tabla INTEGER NOT NULL DEFAULT 0',
+    ]) {
+      if (!columnas.any((c) => c['name'] == col.split(' ').first)) {
         await db.execute('ALTER TABLE gestiones ADD COLUMN $col');
       }
     }
-    await db.execute("UPDATE gestiones SET revision_pendiente=1 WHERE fase IN ('No aplica','Cerrada')");
+    await db.execute(
+      "UPDATE gestiones SET revision_pendiente=1 WHERE fase IN ('No aplica','Cerrada')",
+    );
   }
 
   static const _seguimientos = """

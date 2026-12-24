@@ -48,25 +48,35 @@ class DecisionCampo {
     'fiebreActual',
     'deshidratacion',
   ];
-  static String regla(String motivo){
-    for(final par in ControlNutricional.signos.entries){
-      if(par.value==motivo)return par.key;
+  static String regla(String motivo) {
+    for (final par in ControlNutricional.signos.entries) {
+      if (par.value == motivo) return par.key;
     }
-    return switch(motivo){
-      'Edema bilateral'=>'edema',
-      'Perímetro braquial menor de 11,5 cm'=>'muac',
-      'Tamizaje rojo'=>'tamizajeRojo',
-      'Tamizaje amarillo'=>'tamizajeAmarillo',
-      'Coordina el traslado con el equipo responsable.'=>'transporte',
-      'Solicita mediación en el idioma elegido por la familia.'=>'mediacion',
-      _=>throw StateError('Motivo sin regla'),
+    return switch (motivo) {
+      'Edema bilateral' => 'edema',
+      'Perímetro braquial menor de 11,5 cm' => 'muac',
+      'Tamizaje rojo' => 'tamizajeRojo',
+      'Tamizaje amarillo' => 'tamizajeAmarillo',
+      'Coordina el traslado con el equipo responsable.' => 'transporte',
+      'Solicita mediación en el idioma elegido por la familia.' => 'mediacion',
+      _ => throw StateError('Motivo sin regla'),
     };
   }
-  static String nivel(String clave){
-    if(['transporte','mediacion'].contains(clave))return 'apoyo';
-    if([...criticos,'edema','alerta','muac','tamizajeRojo'].contains(clave))return 'rojo';
+
+  static String nivel(String clave) {
+    if (['transporte', 'mediacion'].contains(clave)) return 'apoyo';
+    if ([
+      ...criticos,
+      'edema',
+      'alerta',
+      'muac',
+      'tamizajeRojo',
+    ].contains(clave)) {
+      return 'rojo';
+    }
     return 'amarillo';
   }
+
   DecisionCampo({
     required bool edema,
     required Map<String, String> respuestas,

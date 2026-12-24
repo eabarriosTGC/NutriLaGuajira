@@ -105,10 +105,30 @@ void main() {
     borrador: 'b',
     motivo: nombre,
     ahora: hora,
-    perfil:'{"institucion":"Ensayo","territorios":{"Prueba":"+12025550123"},"plazos":{"rojo":[5,10,15]}}',
-    nivel:'rojo',regla:'edema.v1',
+    perfil: '{"institucion":"Ensayo","territorios":{"Prueba":"+12025550123"},"plazos":{"rojo":[5,10,15]}}',
+    nivel: 'rojo',
+    regla: 'edema.v1',
     plazo: const Duration(minutes: 5),
   );
+  test('v16 conserva alertas, cierres y evidencias sin inferir su ruta', () async {
+    await detectar();
+    final base = await db.bd;
+    await base.update('gestiones', {'fase': 'Cerrada'});
+    for (final columna in [
+      'regla', 'nivel', 'institucion', 'territorio', 'destino',
+      'notificar', 'remitir', 'atender', 'revision_pendiente', 'fuera_tabla',
+    ]) {
+      await base.execute('ALTER TABLE gestiones DROP COLUMN $columna');
+    }
+    await base.setVersion(16);
+    await db.cerrar();
+    final g = (await repo.gestiones('ana')).single;
+    expect(g.descripcion, contains('administrativamente'));
+    expect(g.revisar, isTrue);
+    expect(g.sms, isNull);
+    expect(g.proximo, isNull);
+    expect((await repo.eventosGestion(g)).single['accion'], 'Detectada');
+  });
   Future<Gestion> primera() async => (await repo.gestiones('ana')).first;
   test(
     'Borrador, deduplicación, SLA, reapertura y asociación al guardar',
@@ -165,10 +185,10 @@ void main() {
     () async {
       await detectar();
       final original = await primera();
-      expect(original.sms!.path,'+12025550123');
-      expect(original.sms!.queryParameters['body'],contains(original.codigo));
-      expect(original.sms.toString(),isNot(contains('Ejemplo')));
-      expect(original.regla,'edema.v1');
+      expect(original.sms!.path, '+12025550123');
+      expect(original.sms!.queryParameters['body'], contains(original.codigo));
+      expect(original.sms.toString(), isNot(contains('Ejemplo')));
+      expect(original.regla, 'edema.v1');
       await repo.actuar(original, 'SMS preparado', 'borrador');
       expect((await primera()).sinGestion, isTrue);
       await expectLater(
@@ -195,51 +215,87 @@ void main() {
       }
       for (final a in fasesGestion.skip(1)) {
         await repo.actuar(await primera(), a, 'evidencia');
-        final g=await primera();
-        if(a=='Notificada')expect(g.proximo!.toUtc(),hora.add(const Duration(minutes:10)));
-        if(a=='Remitida')expect(g.proximo!.toUtc(),hora.add(const Duration(minutes:15)));
+        final g = await primera();
+        if (a == 'Notificada') {
+          expect(g.proximo!.toUtc(), hora.add(const Duration(minutes: 10)));
+        }
+        if (a == 'Remitida') {
+          expect(g.proximo!.toUtc(), hora.add(const Duration(minutes: 15)));
+        }
       }
-      expect((await primera()).activa, isTrue);expect((await primera()).revisar,isTrue);
+      expect((await primera()).activa, isTrue);
+      expect((await primera()).revisar, isTrue);
       expect(await repo.eventosGestion(original), hasLength(10));
     },
   );
   test('No aplica exige motivo y conserva historial', () async {
     await detectar();
-    await expectLater(repo.actuar(await primera(),'No aplica','nota'),throwsArgumentError);
-    await repo.actuar(await primera(), 'Solicitar no aplica', 'Ingreso accidental');
+    await expectLater(
+      repo.actuar(await primera(), 'No aplica', 'nota'),
+      throwsArgumentError,
+    );
+    await repo.actuar(
+      await primera(),
+      'Solicitar no aplica',
+      'Ingreso accidental',
+    );
     expect((await primera()).opciones, isNot(contains('Solicitar no aplica')));
-    expect((await primera()).activa, isTrue);expect((await primera()).revisar,isTrue);
+    expect((await primera()).activa, isTrue);
+    expect((await primera()).revisar, isTrue);
     expect(
       (await repo.eventosGestion(await primera())).first['evidencia'],
       'Ingreso accidental',
     );
   });
-  test('Sin perfil no hay SMS ni pérdida automática. El rechazo no elimina la alerta',()async{
-    await repo.detectar(uid:'ana',nino:id,borrador:'b',motivo:'Prueba',ahora:hora,perfil:'{}');
-    await repo.marcarFueraTabla('ana','b');
+  test('Sin perfil no hay SMS ni pérdida automática. El rechazo no elimina la alerta', () async {
+    await repo.detectar(
+      uid: 'ana',
+      nino: id,
+      borrador: 'b',
+      motivo: 'Prueba',
+      ahora: hora,
+      perfil: '{}',
+    );
+    await repo.marcarFueraTabla('ana', 'b');
     await db.cerrar();
-    final g=await primera();
-    expect(g.fueraTabla,isTrue);
-    expect(g.evaluacion,isNull);
-    expect(g.sms,isNull);
-    expect(g.opciones,isNot(contains('Pérdida de seguimiento')));
-    await expectLater(repo.actuar(g,'SMS preparado','nota'),throwsArgumentError);
+    final g = await primera();
+    expect(g.fueraTabla, isTrue);
+    expect(g.evaluacion, isNull);
+    expect(g.sms, isNull);
+    expect(g.opciones, isNot(contains('Pérdida de seguimiento')));
+    await expectLater(
+      repo.actuar(g, 'SMS preparado', 'nota'),
+      throwsArgumentError,
+    );
   });
-  test('Resguardo legible por titular, rechaza alteración, otra clave y otra cuenta',()async{
+  test('Resguardo legible por titular, rechaza alteración, otra clave y otra cuenta', () async {
     await detectar();
-    final copia=await repo.resguardar('ana');
-    final otra=await repo.resguardar('ana');
-    expect(String.fromCharCodes(copia.archivo),isNot(contains('Ejemplo')));
-    final datos=await repo.consultarResguardo('ana',copia.archivo,copia.clave);
-    expect(datos['gestiones'].single['id'],(await primera()).id);
-    expect(datos['eventos'].single['accion'],'Detectada');
-    expect(await repo.gestiones('ana'),hasLength(1));
-    await expectLater(repo.consultarResguardo('ana',copia.archivo,otra.clave),throwsA(anything));
+    final copia = await repo.resguardar('ana');
+    final otra = await repo.resguardar('ana');
+    expect(String.fromCharCodes(copia.archivo), isNot(contains('Ejemplo')));
+    final datos = await repo.consultarResguardo(
+      'ana',
+      copia.archivo,
+      copia.clave,
+    );
+    expect(datos['gestiones'].single['id'], (await primera()).id);
+    expect(datos['eventos'].single['accion'], 'Detectada');
+    expect(await repo.gestiones('ana'), hasLength(1));
+    await expectLater(
+      repo.consultarResguardo('ana', copia.archivo, otra.clave),
+      throwsA(anything),
+    );
     repo.establecerAutor('luis');
-    await expectLater(repo.consultarResguardo('luis',copia.archivo,copia.clave),throwsA(anything));
+    await expectLater(
+      repo.consultarResguardo('luis', copia.archivo, copia.clave),
+      throwsA(anything),
+    );
     repo.establecerAutor('ana');
-    copia.archivo[12]^=1;
-    await expectLater(repo.consultarResguardo('ana',copia.archivo,copia.clave),throwsA(anything));
+    copia.archivo[12] ^= 1;
+    await expectLater(
+      repo.consultarResguardo('ana', copia.archivo, copia.clave),
+      throwsA(anything),
+    );
   });
   test('Signos estructurados antes de guardar', () {
     for (final k in [...DecisionCampo.criticos, ...DecisionCampo.revisar]) {

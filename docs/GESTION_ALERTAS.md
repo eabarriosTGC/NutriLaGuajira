@@ -1,4 +1,5 @@
 # Gestión de alertas en campo · piloto aislado
+> Historial de la versión 16. La [versión 17](PROTECCION_TERRITORIAL.md) sustituye los cierres locales, los plazos y la preparación de SMS descritos aquí.
 
 ## Límites de la prueba
 
