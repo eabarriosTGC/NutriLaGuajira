@@ -117,7 +117,7 @@ class _GestionScreenState extends State<GestionScreen> {
   void aviso(String msg) {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-}
+    }
   }
 
   Future<void> registrar(Gestion g, String accion) async {
@@ -199,7 +199,7 @@ class _GestionScreenState extends State<GestionScreen> {
           ocupado = false;
           datos = widget.repo.gestiones(widget.uid);
         });
-}
+      }
     }
   }
 
@@ -212,17 +212,17 @@ class _GestionScreenState extends State<GestionScreen> {
         builder: (context, s) {
           if (widget.repo.autorActual != widget.uid) {
             return const Text('Sesión modificada');
-}
+          }
           if (s.hasError) {
             return TextButton(
               onPressed: () =>
                   setState(() => datos = widget.repo.gestiones(widget.uid)),
               child: const Text('Error de lectura · Reintentar'),
             );
-}
+          }
           if (!s.hasData) {
             return const Center(child: CircularProgressIndicator());
-}
+          }
           final lista = s.data!.where((g) => g.activa != historial).toList();
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -282,7 +282,7 @@ class _GestionScreenState extends State<GestionScreen> {
                         builder: (ctx, h) {
                           if (h.hasError) {
                             return const Text('No se pudo leer el historial');
-}
+                          }
                           return Column(
                             children: [
                               for (final e

@@ -54,25 +54,27 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
   ControlNutricional? _control;
   Map<String, String> _respuestas = const {};
   String? _postura;
-  String get _esperada=>_edadMeses<24?'Acostado':'De pie';
-  final _segunda=TextEditingController(), _tercera=TextEditingController(), _sensibilidad=TextEditingController();
-  CalidadMedida get _calidad=>CalidadMedida(
-    Validadores.parseNumero(_peso.text)??0,
+  String get _esperada => _edadMeses < 24 ? 'Acostado' : 'De pie';
+  final _segunda = TextEditingController(),
+      _tercera = TextEditingController(),
+      _sensibilidad = TextEditingController();
+  CalidadMedida get _calidad => CalidadMedida(
+    Validadores.parseNumero(_peso.text) ?? 0,
     Validadores.parseNumero(_segunda.text),
     Validadores.parseNumero(_tercera.text),
     Validadores.parseNumero(_sensibilidad.text),
   );
-  Widget _repeticion(TextEditingController c,String label)=>TextFormField(
-    controller:c,
-    decoration:InputDecoration(labelText:label),
-    keyboardType:const TextInputType.numberWithOptions(decimal:true),
-    inputFormatters:[FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-    onChanged:(_)=>setState((){}),
-    validator:(v){
-      if(v==null||v.isEmpty)return null;
-      if(c==_sensibilidad){
-        final g=int.tryParse(v);
-        return g==null||g<=0?'Indica gramos enteros positivos':null;
+  Widget _repeticion(TextEditingController c, String label) => TextFormField(
+    controller: c,
+    decoration: InputDecoration(labelText: label),
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+    onChanged: (_) => setState(() {}),
+    validator: (v) {
+      if (v == null || v.isEmpty) return null;
+      if (c == _sensibilidad) {
+        final g = int.tryParse(v);
+        return g == null || g <= 0 ? 'Indica gramos enteros positivos' : null;
       }
       return Validadores.peso(v);
     },
@@ -93,7 +95,8 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
     final id = widget.nino.id;
     for (final motivo in [...d.motivos, ...d.apoyos]) {
       if (_registrados.contains(motivo) || _pendientes.containsKey(motivo)) {
-        continue; }
+        continue;
+      }
       _pendientes[motivo] = DateTime.now();
     }
     if (_pendientes.isEmpty) return;
@@ -103,7 +106,8 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
         if (_registrados.contains(a.key)) continue;
         try {
           if (uid == null || id == null) {
-            throw StateError('Falta identidad de captura'); }
+            throw StateError('Falta identidad de captura');
+          }
           const minutos = int.fromEnvironment('SLA_APOYO_MINUTOS');
           final apoyo =
               a.key.startsWith('Coordina ') ||
@@ -150,7 +154,9 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
 
   @override
   void dispose() {
-    _segunda.dispose();_tercera.dispose();_sensibilidad.dispose();
+    _segunda.dispose();
+    _tercera.dispose();
+    _sensibilidad.dispose();
     _peso.dispose();
     _talla.dispose();
     _muac.dispose();
@@ -241,7 +247,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
         zPesoEdad: resultado.zPesoEdad,
         clasificacion: resultado.clasificacion.etiqueta,
         color: resultado.clasificacion.clave,
-        control: _calidad.adjuntar(_control,_postura!),
+        control: _calidad.adjuntar(_control, _postura!),
         observacion: resultado.observacion,
         // Datos de contexto para la pantalla de resultado (normalmente vienen
         // del JOIN con `ninos`; aqui el registro es nuevo, no pasó por SQL).
@@ -321,9 +327,17 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
     return PopScope(
       canPop: _pendientes.isEmpty && !_guardando,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Evaluación antropométrica'),actions:[
-          if(_registrados.isNotEmpty)IconButton(tooltip:'Gestionar alertas',onPressed:_abrirGestion,icon:const Icon(Icons.notifications_active_outlined)),
-        ]),
+        appBar: AppBar(
+          title: const Text('Evaluación antropométrica'),
+          actions: [
+            if (_registrados.isNotEmpty)
+              IconButton(
+                tooltip: 'Gestionar alertas',
+                onPressed: _abrirGestion,
+                icon: const Icon(Icons.notifications_active_outlined),
+              ),
+          ],
+        ),
         bottomNavigationBar: SafeArea(
           top: false,
           child: ConstrainedBox(
@@ -423,7 +437,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
                     TextFormField(
                       key: const Key('campo-peso'),
                       controller: _peso,
-                  onChanged:(_)=>setState((){}),
+                      onChanged: (_) => setState(() {}),
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -438,26 +452,45 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
                       validator: Validadores.peso,
                     ),
                     const SizedBox(height: 14),
-                ExpansionTile(
-                  title:Text('Peso · ${_calidad.estado}'),
-                  maintainState:true,
-                  children:[
-                    const Text('Repetición opcional. Se calcula con el primer peso. Si hay discrepancia, revisa la medición antes de continuar.'),
-                    _repeticion(_sensibilidad,'Sensibilidad de la báscula (g)'),
-                    _repeticion(_segunda,'Segundo peso (kg)'),
-                    if(_calidad.diferencia!=null)Text('Diferencia · ${_calidad.diferencia} g'),
-                    if(_calidad.repetir)const Text('La diferencia supera la sensibilidad. Registra un tercer peso.'),
-                    _repeticion(_tercera,'Tercer peso (kg)'),
-                  ],
-                ),
-                DropdownButtonFormField<String>(
-                  key:const Key('postura-observada'),
-                  decoration:const InputDecoration(labelText:'Postura observada *',errorMaxLines:3),
-                  items:[for(final v in ['Acostado','De pie'])DropdownMenuItem(value:v,child:Text(v))],
-                  onChanged:(v)=>_postura=v,
-                  validator:(v)=>v==null?'Confirma la postura observada':v!=_esperada?'Verifica la edad y repite la medida en la postura indicada para esta tabla.':null,
-                ),
-                const SizedBox(height:14),
+                    ExpansionTile(
+                      title: Text('Peso · ${_calidad.estado}'),
+                      maintainState: true,
+                      children: [
+                        const Text(
+                          'Repetición opcional. Se calcula con el primer peso. Si hay discrepancia, revisa la medición antes de continuar.',
+                        ),
+                        _repeticion(
+                          _sensibilidad,
+                          'Sensibilidad de la báscula (g)',
+                        ),
+                        _repeticion(_segunda, 'Segundo peso (kg)'),
+                        if (_calidad.diferencia != null)
+                          Text('Diferencia · ${_calidad.diferencia} g'),
+                        if (_calidad.repetir)
+                          const Text(
+                            'La diferencia supera la sensibilidad. Registra un tercer peso.',
+                          ),
+                        _repeticion(_tercera, 'Tercer peso (kg)'),
+                      ],
+                    ),
+                    DropdownButtonFormField<String>(
+                      key: const Key('postura-observada'),
+                      decoration: const InputDecoration(
+                        labelText: 'Postura observada *',
+                        errorMaxLines: 3,
+                      ),
+                      items: [
+                        for (final v in ['Acostado', 'De pie'])
+                          DropdownMenuItem(value: v, child: Text(v)),
+                      ],
+                      onChanged: (v) => _postura = v,
+                      validator: (v) => v == null
+                          ? 'Confirma la postura observada'
+                          : v != _esperada
+                          ? 'Verifica la edad y repite la medida en la postura indicada para esta tabla.'
+                          : null,
+                    ),
+                    const SizedBox(height: 14),
                     TextFormField(
                       key: const Key('campo-talla'),
                       controller: _talla,

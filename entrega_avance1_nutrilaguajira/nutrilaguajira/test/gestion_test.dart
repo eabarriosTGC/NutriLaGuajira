@@ -44,6 +44,17 @@ void main() {
     await db.cerrar();
     await temp.delete(recursive: true);
   });
+  test('Migración desde v15 conserva la ficha y abre la cola vacía', () async {
+    final anterior = await db.bd;
+    await anterior.execute('DROP TABLE eventos_gestion');
+    await anterior.execute('DROP TABLE gestiones');
+    await anterior.setVersion(15);
+    await db.cerrar();
+    expect(await repo.gestiones('ana'), isEmpty);
+    expect((await repo.ninoPorId(id))?.nombres, 'Ejemplo');
+    expect(await (await db.bd).getVersion(), 16);
+  });
+
   final hora = DateTime.utc(2026, 12, 24, 10);
   Future<void> detectar([String nombre = 'Edema']) => repo.detectar(
     uid: 'ana',

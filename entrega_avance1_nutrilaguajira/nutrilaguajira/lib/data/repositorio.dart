@@ -282,7 +282,8 @@ class Repositorio {
       'origen': evaluacion.origen ?? 'nutrilaguajira-movil',
     }..remove('id');
     if (borrador == null) {
-      return base.insert(DbNutriLaGuajira.tablaEvaluaciones, datos); }
+      return base.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
+    }
     return base.transaction((tx) async {
       if (_autorActual != autorNino) throw StateError('Sesión modificada');
       final id = await tx.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
