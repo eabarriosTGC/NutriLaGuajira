@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:integration_test/integration_test.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nutrilaguajira/data/base_protegida.dart';
 import 'package:nutrilaguajira/data/db_nutrilaguajira.dart';
@@ -27,6 +28,21 @@ void main() {
       },
     );
     await normal.close();
+    final interrumpida = OpenDatabaseOptions(
+      version: 17,
+      onUpgrade: (db, antes, despues) async {
+        await db.execute('DROP TABLE demo');
+        throw StateError('Fallo simulado de actualización');
+      },
+    );
+    await expectLater(
+      BaseProtegida.abrir(path, interrumpida),
+      throwsStateError,
+    );
+    final original = await openDatabase(path, readOnly: true);
+    expect(await original.getVersion(), 16);
+    expect((await original.query('demo')).single['nota'], 'FICTICIA_URIBIA_123456');
+    await original.close();
     final opciones = OpenDatabaseOptions(
       version: 17,
       onUpgrade: (db, antes, despues) async {
@@ -118,5 +134,21 @@ void main() {
     );
     expect(datos['gestiones'].single['id'], g.id);
     expect(datos['eventos'], hasLength(2));
+    // Solo datos sintéticos en el directorio temporal de integración.
+    final escrituras = <int>[];
+    final lecturas = <int>[];
+    for (var i = 0; i < 105; i++) {
+      final reloj = Stopwatch()..start();
+      await repo.detectar(uid:'ana',nino:id,borrador:'ensayo-$i',motivo:'Ensayo',ahora:DateTime.now());
+      if (i >= 5) escrituras.add(reloj.elapsedMicroseconds);
+      reloj.reset();
+      final filas = await repo.gestiones('ana');
+      if (i >= 5) lecturas.add(reloj.elapsedMicroseconds);
+      expect(filas, hasLength(i+2));
+    }
+    for(final serie in {'insertar':escrituras,'listar':lecturas}.entries){
+      final tiempos=serie.value..sort();
+      debugPrint('NLG_US ${serie.key} n=100 p50=${tiempos[49]} p95=${tiempos[94]}');
+    }
   });
 }

@@ -28,7 +28,7 @@ class BaseProtegida {
     await db.execute('PRAGMA foreign_keys = ON');
   }
 
-  static Future<void> _migrar(File original, String clave) async {
+  static Future<void> _migrar(File original, String clave, OpenDatabaseOptions opciones) async {
     final ruta = original.path;
     final copia = File('$ruta.nueva');
     for (final sufijo in ['', '-wal', '-shm', '-journal']) {
@@ -77,6 +77,16 @@ class BaseProtegida {
       await nueva.close();
     }
     if (await _plana(copia)) throw StateError('Copia sin protección');
+    // Incluso la actualización de esquema debe terminar antes del reemplazo.
+    final actualizada = await cifrado.openDatabase(
+      copia.path,
+      password: clave,
+      singleInstance: false,
+      version: opciones.version,
+      onConfigure: _motor,
+      onUpgrade: opciones.onUpgrade,
+    );
+    await actualizada.close();
     final prueba = await cifrado.openDatabase(
       copia.path,
       password: clave,
@@ -85,7 +95,8 @@ class BaseProtegida {
     );
     try {
       final integridad = await prueba.rawQuery('PRAGMA integrity_check');
-      if (await prueba.getVersion() != version ||
+      if (await prueba.getVersion() != (opciones.version ?? version) ||
+          (await prueba.rawQuery('PRAGMA foreign_key_check')).isNotEmpty ||
           integridad.single.values.first != 'ok') {
         throw StateError('Copia inválida');
       }
@@ -122,7 +133,7 @@ class BaseProtegida {
         }
       }
       if (clave.length != 44) throw StateError('Clave inválida');
-      if (plana) await _migrar(archivo, clave);
+      if (plana) await _migrar(archivo, clave, opciones);
       return await cifrado.openDatabase(
         ruta,
         password: clave,
