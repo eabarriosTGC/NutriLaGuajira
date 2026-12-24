@@ -37,18 +37,32 @@ enum CategoriaPt {
 /// Indicaciones locales para revisión por la brigada. No envía mensajes,
 /// no diagnostica a partir de texto libre y no cambia el registro privado.
 class DecisionCampo {
-  static const criticos=['convulsiones','vomitaTodo','respiracion','noLacta'];
-  static const revisar=['vomitoPersistente','fiebreActual','deshidratacion'];
+  static const criticos = [
+    'convulsiones',
+    'vomitaTodo',
+    'respiracion',
+    'noLacta',
+  ];
+  static const revisar = [
+    'vomitoPersistente',
+    'fiebreActual',
+    'deshidratacion',
+  ];
   DecisionCampo({
     required bool edema,
     required Map<String, String> respuestas,
     bool rojo = false,
     bool brazoBajo = false,
-  }) : urgente = edema || rojo || brazoBajo || respuestas['alerta'] == 'Sí' || criticos.any((k)=>respuestas[k]=='Sí'),
+  }) : urgente =
+           edema ||
+           rojo ||
+           brazoBajo ||
+           respuestas['alerta'] == 'Sí' ||
+           criticos.any((k) => respuestas[k] == 'Sí'),
        motivos = [
          if (edema) 'Edema bilateral',
-         for (final k in [...criticos,...revisar])
-           if (respuestas[k]=='Sí') ControlNutricional.signos[k]!,
+         for (final k in [...criticos, ...revisar])
+           if (respuestas[k] == 'Sí') ControlNutricional.signos[k]!,
          if (respuestas['alerta'] == 'Sí') 'Dificultad para despertar',
          if (brazoBajo) 'Perímetro braquial menor de 11,5 cm',
          if (rojo && !edema && !brazoBajo) 'Tamizaje rojo',

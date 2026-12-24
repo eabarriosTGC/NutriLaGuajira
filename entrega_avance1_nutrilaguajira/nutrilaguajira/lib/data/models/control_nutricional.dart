@@ -56,6 +56,12 @@ class ControlNutricional {
   };
   static const etiquetas = {
     'modalidad': 'Modalidad',
+    'postura':'Postura observada',
+    'segundaKg':'Segundo peso (kg)',
+    'terceraKg':'Tercer peso (kg)',
+    'sensibilidadG':'Sensibilidad de la báscula (g)',
+    'diferenciaG':'Diferencia absoluta entre los dos primeros pesos (g)',
+    'verificacionPeso':'Consistencia del peso',
     'cefalico': 'Perímetro cefálico (cm)',
     ...signos,
     ...entorno,
@@ -88,7 +94,7 @@ class ControlNutricional {
       }
       valores[k] = v;
     }
-    if (![visita, completa].contains(valores['modalidad'])) {
+    if (![visita, completa, 'Tamizaje rápido'].contains(valores['modalidad'])) {
       throw const FormatException('Modalidad inválida');
     }
     return ControlNutricional._(Map.unmodifiable(valores));

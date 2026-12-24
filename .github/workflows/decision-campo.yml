@@ -20,6 +20,7 @@ jobs:
         run: |
           (cd tool/fuentes_who && grep -E '^[0-9a-f]{64} ' README.md | sha256sum -c -)
           python3 tool/generar_referencias_who.py
+          python3 tool/contrastar_oms.py
           git diff --exit-code -- assets
       - uses: subosito/flutter-action@v2
         with:

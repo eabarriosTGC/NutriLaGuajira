@@ -123,9 +123,28 @@ void main() {
     expect(boton.onPressed, isNull);
   });
 
+  testWidgets('rechaza de pie antes de 24 meses aunque la talla esté en ambas tablas', (tester) async {
+    await montar(tester, crearNino(mesesDeEdad:18));
+    await tester.enterText(find.byKey(tallaKey),'80');
+    final postura=find.byKey(const Key('postura-observada'));
+    await tester.ensureVisible(postura);
+    await tester.tap(postura);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('De pie').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(botonKey));
+    await tester.tap(find.byKey(botonKey));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Verifica la edad y repite'),findsOneWidget);
+  });
+
   testWidgets('acepta valores válidos en los campos numéricos', (tester) async {
     await montar(tester, crearNino(mesesDeEdad: 18));
 
+    await tester.tap(find.byKey(const Key('postura-observada')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Acostado').last);
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(pesoKey), '9,5');
     await tester.enterText(find.byKey(tallaKey), '80');
     await tester.enterText(find.byKey(muacKey), '13');

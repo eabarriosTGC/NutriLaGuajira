@@ -54,3 +54,9 @@ T/E + P/E: 240 filas
 > estándares. La app usa los parámetros LMS oficiales y los puntos de corte
 > −1/−2/−3, pero la correspondencia exacta con el anexo de la resolución debe
 > validarse antes de uso clínico.
+
+## Revisión técnica del 24 de diciembre de 2026
+
+Los diez libros archivados corresponden a WHO Child Growth Standards 2006. Los nombres, dominios de procedencia y sumas anteriores identifican los ejemplares concretos. La fecha exacta de descarga original no consta en los archivos del proyecto. La fecha de Git no demuestra cuándo se descargaron. Al actualizar, conservar por libro la URL final, fecha UTC de descarga, versión, hash y responsable.
+
+Desde la raíz Flutter y con Python 3.10 o superior, ejecutar `python3 tool/contrastar_oms.py`. Este contraste usa las siete columnas SD de los cuatro libros wfl y wfh. No verifica pacientes ni sustituye el contraste con WHO Anthro.

@@ -238,7 +238,10 @@ class Repositorio {
     return Evaluacion.fromMap(filas.first);
   }
 
-  Future<int> insertarEvaluacion(Evaluacion evaluacion, {String? borrador}) async {
+  Future<int> insertarEvaluacion(
+    Evaluacion evaluacion, {
+    String? borrador,
+  }) async {
     final base = await _base;
     // La evaluación hereda la autoría del infante, nunca la de la cuenta que
     // esté activa en ese instante. Así la relación niño–evaluación (y su
@@ -278,13 +281,17 @@ class Repositorio {
       'autor_uid': autorNino,
       'origen': evaluacion.origen ?? 'nutrilaguajira-movil',
     }..remove('id');
-    if (borrador == null) return base.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
+    if (borrador == null) {
+      return base.insert(DbNutriLaGuajira.tablaEvaluaciones, datos); }
     return base.transaction((tx) async {
       if (_autorActual != autorNino) throw StateError('Sesión modificada');
       final id = await tx.insert(DbNutriLaGuajira.tablaEvaluaciones, datos);
-      await tx.update('gestiones', {'evaluacion': id},
+      await tx.update(
+        'gestiones',
+        {'evaluacion': id},
         where: 'autor=? AND nino=? AND borrador=? AND evaluacion IS NULL',
-        whereArgs: [autorNino,evaluacion.ninoId,borrador]);
+        whereArgs: [autorNino, evaluacion.ninoId, borrador],
+      );
       return id;
     });
   }

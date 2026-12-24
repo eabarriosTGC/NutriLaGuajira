@@ -433,7 +433,9 @@ class DbNutriLaGuajira {
         evidencia TEXT NOT NULL
       )
     """);
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_gestion_eventos ON eventos_gestion(gestion,id)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_gestion_eventos ON eventos_gestion(gestion,id)',
+    );
   }
 
   static const _seguimientos = """
