@@ -148,9 +148,7 @@ class _EvaluacionFormScreenState extends State<EvaluacionFormScreen> {
     if (uid == null || uid != repo.autorActual) return;
     await Navigator.push(
       context,
-      MaterialPageRoute<void>(
-        builder: (_) => GestionScreen(repo, uid),
-      ),
+      MaterialPageRoute<void>(builder: (_) => GestionScreen(repo, uid)),
     );
   }
 

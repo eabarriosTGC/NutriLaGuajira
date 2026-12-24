@@ -88,9 +88,7 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
     await t.runAsync(db.cerrar);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ColaGestion(repo, 'ana')),
-      ),
+      MaterialApp(home: Scaffold(body: ColaGestion(repo, 'ana'))),
     );
     await esperar(find.text('Alertas por gestionar · 1'));
     await t.tap(find.text('Alertas por gestionar · 1'));

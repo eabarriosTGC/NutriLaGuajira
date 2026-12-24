@@ -48,3 +48,7 @@ Las dos fichas muestran campos de nacimiento descritos como obligatorios en el t
 - [ ] Una brigada prueba en teléfono físico en ranchería con consentimiento, sin red, con reinicio, batería limitada y cambio de usuario. Confirmar la atención por el canal institucional independiente.
 - [ ] Validar textos y mediación con las comunidades, responsables y plazos con coordinación, y el procedimiento para cambiar de teléfono sin perder gestiones.
 - [ ] Antes de habilitar cierre clínico, verificar rol profesional, fecha, evaluación, antropometría y adherencia. El cierre local actual no sirve como alta ni como indicador institucional de recuperación.
+
+## Evidencia de ejecución
+
+[GitHub Actions 51612000939](https://github.com/eabarriosTGC/NutriLaGuajira/actions/runs/51612000939) completó el contraste OMS y el análisis estático sin incidencias. Se aprobaron 369 pruebas, incluida la que marca y desmarca edema en el formulario Flutter, desmonta la pantalla, cierra y reabre SQLite y encuentra la obligación desde la cola sin evaluación guardada. El repositorio de prueba usa SQLite FFI. No se simuló un corte eléctrico durante una escritura ni se envió ningún SMS. La prueba de migración conserva una ficha al pasar desde v15.
