@@ -21,7 +21,8 @@ const accionesGestion = [
 
 class Gestion {
   Gestion(Map<String, Object?> r, [this.perfil])
-    : ultimoEvento = r['ultimo_evento'] as String?,
+    : recuperada = r['ficha_resguardo'] != null,
+      ultimoEvento = r['ultimo_evento'] as String?,
       solicitud = r['solicitud'] as String?,
       politica = r['politica'] as String?,
       revisionHasta = r['revision_hasta'] == null
@@ -53,6 +54,7 @@ class Gestion {
       evaluacion = r['evaluacion'] as int?;
   final String? politica, solicitud, ultimoEvento;
   final DateTime? revisionHasta;
+  final bool recuperada;
   final int? revisionMinutos;
   final PerfilFirmado? perfil;
   bool get controlado => PerfilFirmado.raiz.isNotEmpty;

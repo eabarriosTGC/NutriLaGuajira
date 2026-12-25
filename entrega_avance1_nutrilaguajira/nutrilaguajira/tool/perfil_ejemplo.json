@@ -1,0 +1,22 @@
+{
+  "tipo": "NLG-PERFIL-1",
+  "secuencia": 1,
+  "vence": "2027-01-15T00:00:00Z",
+  "coordinacion": "Coordinación simulada",
+  "usuarios": {"UID_PROMOTOR": ["Prueba"]},
+  "revocadas": [],
+  "supervisores": {"Ensayo": {"Prueba": {"uid": "UID_SUPERVISOR", "publica": "REEMPLAZAR"}}},
+  "rutas": {
+    "institucion": "Ensayo",
+    "territorios": {
+      "Prueba": {
+        "telefono": "+12025550123",
+        "revisionMinutos": 30,
+        "aprobadoPor": "Coordinación simulada",
+        "version": "simulacion-1",
+        "vigenteDesde": "2026-12-25T00:00:00Z",
+        "plazos": {"rojo": [120,360,1440], "amarillo": [1440,2880,7200], "apoyo": [30,60,120]}
+      }
+    }
+  }
+}

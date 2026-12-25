@@ -19,34 +19,78 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
   List<int>? paquete;
   String? llave;
   bool ocupado = false;
-  Future<void> configurar()async{
-    if(!vigente||ocupado)return;
-    setState(()=>ocupado=true);
-    try{
-      final f=await archivos.openFile();
-      if(f==null||!vigente)return;
-      if(await f.length()>262144)throw const FormatException();
-      final version=await widget.repo.instalarPerfil(widget.uid,await f.readAsString());
-      mensaje='Perfil verificado · $version';
-    }catch(_){mensaje='Perfil rechazado. Verifica la raíz institucional, firma, vigencia y versión.';}
-    finally{if(mounted)setState(()=>ocupado=false);}
+  Future<void> configurar() async {
+    if (!vigente || ocupado) return;
+    setState(() => ocupado = true);
+    try {
+      final f = await archivos.openFile();
+      if (f == null || !vigente) return;
+      if (await f.length() > 262144) throw const FormatException();
+      final version = await widget.repo.instalarPerfil(
+        widget.uid,
+        await f.readAsString(),
+      );
+      mensaje = 'Perfil verificado · $version';
+    } catch (_) {
+      mensaje = 'Perfil rechazado. Verifica la raíz institucional, firma, vigencia y versión.';
+    } finally {
+      if (mounted) setState(() => ocupado = false);
+    }
   }
-  Future<void> incorporar(Gestion g)async{
-    if(!vigente||ocupado||paquete==null||llave==null)return;
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:Text('Continuar ${g.codigo}'),
-      content:const Text('Comprueba la procedencia con coordinación. El archivo contiene datos personales y no certifica atención. Se incorporarán solo los eventos compatibles. No se crea la ficha clínica.'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancelar')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Continuar gestión'))],
-    ));
-    if(!vigente||ok!=true)return;
-    setState(()=>ocupado=true);
-    try{
-      final cambio=await widget.repo.continuarAlerta(widget.uid,paquete!,llave!,g.id);
-      if(mounted&&vigente){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(cambio?'Alerta incorporada':'Sin eventos nuevos')));Navigator.pop(context);}
-    }catch(_){
-      if(mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Sin cambios. Verifica perfil, cuenta y conflictos con coordinación.')));}
-    }finally{if(mounted)setState(()=>ocupado=false);}
+
+  Future<void> incorporar(Gestion g) async {
+    if (!vigente || ocupado || paquete == null || llave == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Continuar ${g.codigo}'),
+        content: const Text(
+          'Comprueba la procedencia con coordinación. El archivo contiene datos personales y no certifica atención. Se incorporarán solo los eventos compatibles. No se crea la ficha clínica.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continuar gestión'),
+          ),
+        ],
+      ),
+    );
+    if (!vigente || ok != true) return;
+    setState(() => ocupado = true);
+    try {
+      final cambio = await widget.repo.continuarAlerta(
+        widget.uid,
+        paquete!,
+        llave!,
+        g.id,
+      );
+      if (mounted && vigente) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(cambio ? 'Alerta incorporada' : 'Sin eventos nuevos'),
+          ),
+        );
+        Navigator.pop(context);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Sin cambios. Verifica perfil, cuenta y conflictos con coordinación.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => ocupado = false);
+    }
   }
+
   String mensaje = '';
   Map<String, dynamic>? datos;
   final union = <String, List<Map<String, Object?>>>{};
@@ -88,7 +132,9 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
       mensaje = '';
       comparacion.clear();
       union.clear();
-      datos = null;paquete=null;llave=null;
+      datos = null;
+      paquete = null;
+      llave = null;
     });
     try {
       if (crear) {
@@ -163,14 +209,18 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
           ),
         );
         if (!vigente || ok != true) return;
-        final bytes=await archivo.readAsBytes();
+        final bytes = await archivo.readAsBytes();
         final abierta = await widget.repo.consultarResguardo(
           widget.uid,
           bytes,
           codigo,
         );
         await comparar(abierta);
-        if(vigente){datos=abierta;paquete=bytes;llave=codigo;}
+        if (vigente) {
+          datos = abierta;
+          paquete = bytes;
+          llave = codigo;
+        }
       }
     } catch (_) {
       mensaje = crear
@@ -198,7 +248,10 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
                 const Text(
                   'Necesitas la cuenta original y la clave de esta copia. Iniciar sesión no recupera la clave. Solo alertas y acciones de esta cuenta. Guarda el archivo cifrado fuera del teléfono por un canal autorizado. Contiene datos sensibles. Con otra cuenta la copia no abre. Importa primero el perfil firmado para reanudar alertas. No se restauran fichas.',
                 ),
-                OutlinedButton(onPressed:ocupado?null:configurar,child:const Text('Importar perfil firmado')),
+                OutlinedButton(
+                  onPressed: ocupado ? null : configurar,
+                  child: const Text('Importar perfil firmado'),
+                ),
                 FilledButton(
                   onPressed: ocupado ? null : () => ejecutar(true),
                   child: const Text('Crear archivo cifrado'),
@@ -228,7 +281,11 @@ class _ResguardoScreenState extends State<ResguardoScreen> {
     ),
     children: [
       Text(comparacion[g.id] ?? 'Pendiente de comparación'),
-      if(g.activa&&!g.revisar)FilledButton(onPressed:ocupado?null:()=>incorporar(g),child:const Text('Reanudar en este teléfono')),
+      if (g.activa && !g.revisar)
+        FilledButton(
+          onPressed: ocupado ? null : () => incorporar(g),
+          child: const Text('Reanudar en este teléfono'),
+        ),
       Text('Detección · ${Fechas.conHora(g.inicio)}'),
       if (g.proximo != null) Text('${g.meta} · ${Fechas.conHora(g.proximo!)}'),
       const Text('Eventos combinados para revisión · sin guardar'),

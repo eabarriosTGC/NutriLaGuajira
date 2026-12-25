@@ -443,6 +443,35 @@ void main() {
       },
     );
   }
+  test('v18 migra con FK obligatoria y conserva la cadena', () async {
+    final base = await db.bd;
+    final tablas = await base.rawQuery(
+      "SELECT name,sql FROM sqlite_master WHERE name IN ('gestiones','eventos_gestion')",
+    );
+    await base.execute('DROP TABLE eventos_gestion');
+    await base.execute('DROP TABLE gestiones');
+    for (final nombre in ['gestiones', 'eventos_gestion']) {
+      final fila = tablas.firstWhere((r) => r['name'] == nombre);
+      final sql = fila['sql'] as String;
+      await base.execute(
+        sql.replaceFirst(
+          'nino INTEGER REFERENCES',
+          'nino INTEGER NOT NULL REFERENCES',
+        ),
+      );
+    }
+    await base.execute('ALTER TABLE gestiones DROP COLUMN ficha_resguardo');
+    await base.execute('ALTER TABLE gestiones DROP COLUMN nombre_resguardo');
+    await detectar();
+    final uuid = (await base.query('eventos_gestion')).single['evento'];
+    await base.execute('DROP TABLE perfiles_firmados');
+    await base.setVersion(18);
+    await db.cerrar();
+    final conservada = await primera();
+    expect(conservada.ultimoEvento, uuid);
+    expect(conservada.nombre, 'Ejemplo');
+    expect(await (await db.bd).rawQuery('PRAGMA foreign_key_check'), isEmpty);
+  });
   test('Signos estructurados antes de guardar', () {
     for (final k in [...DecisionCampo.criticos, ...DecisionCampo.revisar]) {
       expect(

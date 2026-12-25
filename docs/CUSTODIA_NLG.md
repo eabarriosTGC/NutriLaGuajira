@@ -1,4 +1,5 @@
 # Resguardo y revisión sin conexión · piloto v18
+> La [versión 19](CONTINUIDAD_NLG.md) añade perfiles firmados y reanudación selectiva. Este texto describe el comportamiento histórico.
 
 La alerta original sigue en el teléfono que la creó. La copia permite leer, comparar y organizar el relevo. Si ese teléfono se pierde, el archivo por sí solo no habilita la gestión en otro equipo. Sin una copia previa fuera del teléfono tampoco hay recuperación. El piloto debe usar datos ficticios.
 

@@ -23,6 +23,8 @@ extension Resguardo on Repositorio {
       );
       return jsonEncode({
         'fecha': DateTime.now().toUtc().toIso8601String(),
+        if (PerfilFirmado.raiz.isNotEmpty)
+          'perfilSecuencia': (await _perfil(tx))?.secuencia,
         'gestiones': filas,
         'eventos': eventos,
       });
@@ -137,7 +139,8 @@ extension Continuidad on Repositorio {
     return (await _base).transaction((tx) async {
       _validarCuenta(uid);
       final perfil = await _perfil(tx);
-      if (perfil == null || !perfil.habilita(uid, g.institucion, g.territorio)) {
+      if (perfil == null ||
+          !perfil.habilita(uid, g.institucion, g.territorio)) {
         throw StateError('Falta perfil vigente');
       }
       final actual = await tx.rawQuery(

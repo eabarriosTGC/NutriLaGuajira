@@ -164,10 +164,18 @@ void main() {
       );
     }
   });
-  if(const bool.fromEnvironment('ENSAYO_CONTINUIDAD')){
-    testWidgets('Restauración en otra base cifrada, firma y revocación',(_)async{
-      final dir=await Directory(await getDatabasesPath()).createTemp('traslado');
-      try{await ensayoContinuidad(dir);}finally{await DbNutriLaGuajira.instance.cerrar();await dir.delete(recursive:true);}
+  if (const bool.fromEnvironment('ENSAYO_CONTINUIDAD')) {
+    testWidgets('Restauración en otra base cifrada, firma y revocación', (
+      _,
+    ) async {
+      final dir = await Directory(await getDatabasesPath())
+          .createTemp('traslado');
+      try {
+        await ensayoContinuidad(dir);
+      } finally {
+        await DbNutriLaGuajira.instance.cerrar();
+        await dir.delete(recursive: true);
+      }
     });
   }
 }
