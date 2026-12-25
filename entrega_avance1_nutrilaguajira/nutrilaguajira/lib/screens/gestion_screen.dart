@@ -102,6 +102,7 @@ class GestionScreen extends StatefulWidget {
 
 class _GestionScreenState extends State<GestionScreen> {
   late Future<List<Gestion>> datos = widget.repo.gestiones(widget.uid);
+  bool escaladas=false;
   bool auditoria = false;
   bool historial = false;
   bool ocupado = false;
@@ -124,6 +125,10 @@ class _GestionScreenState extends State<GestionScreen> {
     }
   }
 
+  Future<void> abrirResguardo()async{
+    await Navigator.push(context,MaterialPageRoute<void>(builder:(_)=>ResguardoScreen(widget.repo,widget.uid)));
+    if(mounted&&widget.repo.autorActual==widget.uid){setState((){datos=widget.repo.gestiones(widget.uid);historial=false;auditoria=false;escaladas=false;});}
+  }
   Future<void> revisar(Gestion g) async {
     if (ocupado || widget.repo.autorActual != widget.uid) return;
     String respuesta = '';
@@ -135,7 +140,7 @@ class _GestionScreenState extends State<GestionScreen> {
         content: Column(
           children: [
             const Text(
-              'El supervisor debe comprobar el historial y firmar este reto en su equipo. Nunca introduzcas la clave privada.',
+              'Si se agrega un evento antes de aplicar la firma, solicita una nueva revisión. El supervisor debe comprobar el historial y firmar este reto en su equipo. Nunca introduzcas la clave privada.',
             ),
             SelectableText(g.reto),
             TextField(
@@ -164,7 +169,7 @@ class _GestionScreenState extends State<GestionScreen> {
       await widget.repo.revisarSolicitud(g, respuesta);
       aviso('Decisión registrada en el historial.');
     } catch (_) {
-      aviso('No se aplicó la decisión. Revisa firma, solicitud y fase.');
+      aviso('Firma no aplicada. Si cambió el historial o el perfil, el reto caducó. Solicita una nueva revisión.');
     } finally {
       if (mounted) {
         setState(() {
@@ -267,12 +272,7 @@ class _GestionScreenState extends State<GestionScreen> {
           IconButton(
             tooltip: 'Resguardo cifrado',
             icon: const Icon(Icons.lock_outline),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => ResguardoScreen(widget.repo, widget.uid),
-              ),
-            ),
+            onPressed: abrirResguardo,
           ),
       ],
     ),
@@ -293,7 +293,8 @@ class _GestionScreenState extends State<GestionScreen> {
           if (!s.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final lista = s.data!
+          final pendientes=s.data!.where((g)=>g.escalar(DateTime.now())).toList();
+          final lista = escaladas?pendientes:s.data!
               .where((g) => auditoria ? g.revisar : g.activa != historial)
               .toList();
           return ListView(
@@ -302,7 +303,8 @@ class _GestionScreenState extends State<GestionScreen> {
               const Text(
                 'Solo en este teléfono. El registro es manual. Preparar un SMS no garantiza su envío.',
               ),
-              SwitchListTile(
+              SwitchListTile(title:Text('Escalar a coordinación · ${pendientes.length}'),subtitle:const Text('Revisión vencida o sin ruta. Contacta al responsable y registra el intento. No hay envío automático.'),value:escaladas,onChanged:(v)=>setState((){escaladas=v;auditoria=false;historial=false;})),
+              if(!escaladas)SwitchListTile(
                 title: const Text('Solicitudes e historial por revisar'),
                 value: auditoria,
                 onChanged: (v) => setState(() {
@@ -310,7 +312,7 @@ class _GestionScreenState extends State<GestionScreen> {
                   historial = false;
                 }),
               ),
-              if (!auditoria)
+              if (!auditoria&&!escaladas)
                 SwitchListTile(
                   title: const Text(
                     'Ver cierres administrativos y exclusiones anteriores',
@@ -325,12 +327,7 @@ class _GestionScreenState extends State<GestionScreen> {
                   subtitle: const Text(
                     'Guarda una copia fuera del teléfono y la clave por separado. Comprueba que abra.',
                   ),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => ResguardoScreen(widget.repo, widget.uid),
-                    ),
-                  ),
+                  onTap: abrirResguardo,
                 ),
               if (lista.isEmpty) const Text('No hay alertas en esta vista.'),
               for (final g in lista)
@@ -340,6 +337,7 @@ class _GestionScreenState extends State<GestionScreen> {
                     title: Text('${g.nombre} · ${g.motivo}'),
                     subtitle: Text(
                       [
+                        if(g.escalar(DateTime.now()))'Escalar · ${g.encargado}',
                         if (g.evaluacion == null) 'Borrador sin evaluación',
                         g.descripcion,
                         g.codigo,

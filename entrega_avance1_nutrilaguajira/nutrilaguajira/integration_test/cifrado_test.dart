@@ -10,6 +10,8 @@ import 'package:nutrilaguajira/data/models/nino.dart';
 import 'package:nutrilaguajira/data/repositorio.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../test/ensayo_continuidad.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('Convierte SQLite, comprueba cabecera y reabre tras cerrar', (
@@ -162,4 +164,10 @@ void main() {
       );
     }
   });
+  if(const bool.fromEnvironment('ENSAYO_CONTINUIDAD')){
+    testWidgets('Restauración en otra base cifrada, firma y revocación',(_)async{
+      final dir=await Directory(await getDatabasesPath()).createTemp('traslado');
+      try{await ensayoContinuidad(dir);}finally{await DbNutriLaGuajira.instance.cerrar();await dir.delete(recursive:true);}
+    });
+  }
 }

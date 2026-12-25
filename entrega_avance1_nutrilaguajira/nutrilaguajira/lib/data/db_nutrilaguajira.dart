@@ -431,28 +431,41 @@ class DbNutriLaGuajira {
       }
     }
     if (oldVersion < 18) await _gestion(db);
-    if(oldVersion<19){
-      final info=await db.rawQuery('PRAGMA table_info(gestiones)');
-      if(info.any((c)=>c['name']=='nino'&&c['notnull']==1)){
-        await db.execute('ALTER TABLE eventos_gestion RENAME TO eventos_anteriores');
-        await db.execute('ALTER TABLE gestiones RENAME TO gestiones_anteriores');
+    if (oldVersion < 19) {
+      final info = await db.rawQuery('PRAGMA table_info(gestiones)');
+      if (info.any((c) => c['name'] == 'nino' && c['notnull'] == 1)) {
+        await db.execute(
+          'ALTER TABLE eventos_gestion RENAME TO eventos_anteriores',
+        );
+        await db.execute(
+          'ALTER TABLE gestiones RENAME TO gestiones_anteriores',
+        );
         await db.execute('DROP INDEX IF EXISTS idx_gestion_eventos');
         await db.execute('DROP INDEX IF EXISTS evento_unico');
         await _gestion(db);
-        for(final par in {'gestiones':'gestiones_anteriores','eventos_gestion':'eventos_anteriores'}.entries){
-          final columnas=(await db.rawQuery('PRAGMA table_info(${par.value})')).map((c)=>c['name']).join(',');
-          await db.execute('INSERT INTO ${par.key} ($columnas) SELECT $columnas FROM ${par.value}');
+        for (final par in {
+          'gestiones': 'gestiones_anteriores',
+          'eventos_gestion': 'eventos_anteriores',
+        }.entries) {
+          final columnas = (await db.rawQuery(
+            'PRAGMA table_info(${par.value})',
+          )).map((c) => c['name']).join(',');
+          await db.execute(
+            'INSERT INTO ${par.key} ($columnas) SELECT $columnas FROM ${par.value}',
+          );
         }
         await db.execute('DROP TABLE eventos_anteriores');
         await db.execute('DROP TABLE gestiones_anteriores');
-      }else{
+      } else {
         await _gestion(db);
       }
     }
   }
 
   static Future<void> _gestion(Database db) async {
-    await db.execute('CREATE TABLE IF NOT EXISTS perfiles_firmados (secuencia INTEGER PRIMARY KEY, paquete TEXT NOT NULL)');
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS perfiles_firmados (secuencia INTEGER PRIMARY KEY, paquete TEXT NOT NULL)',
+    );
     await db.execute("""
       CREATE TABLE IF NOT EXISTS gestiones (
         id TEXT PRIMARY KEY, autor TEXT NOT NULL, nino INTEGER REFERENCES ninos(id),
@@ -474,7 +487,8 @@ class DbNutriLaGuajira {
     );
     final columnas = await db.rawQuery('PRAGMA table_info(gestiones)');
     for (final col in [
-      'ficha_resguardo TEXT','nombre_resguardo TEXT',
+      'ficha_resguardo TEXT',
+      'nombre_resguardo TEXT',
       'politica TEXT',
       'revision_minutos INTEGER',
       'revision_hasta INTEGER',
@@ -515,8 +529,10 @@ class DbNutriLaGuajira {
     await db.execute(
       'CREATE UNIQUE INDEX IF NOT EXISTS evento_unico ON eventos_gestion(evento)',
     );
-    if(!columnas.any((c)=>c['name']=='revision_pendiente')){
-      await db.execute("UPDATE gestiones SET revision_pendiente=1 WHERE fase IN ('No aplica','Cerrada')");
+    if (!columnas.any((c) => c['name'] == 'revision_pendiente')) {
+      await db.execute(
+        "UPDATE gestiones SET revision_pendiente=1 WHERE fase IN ('No aplica','Cerrada')",
+      );
     }
   }
 

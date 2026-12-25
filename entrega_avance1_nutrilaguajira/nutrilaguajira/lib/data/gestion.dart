@@ -20,7 +20,7 @@ const accionesGestion = [
 ];
 
 class Gestion {
-  Gestion(Map<String, Object?> r,[this.perfil])
+  Gestion(Map<String, Object?> r, [this.perfil])
     : ultimoEvento = r['ultimo_evento'] as String?,
       solicitud = r['solicitud'] as String?,
       politica = r['politica'] as String?,
@@ -55,11 +55,30 @@ class Gestion {
   final DateTime? revisionHasta;
   final int? revisionMinutos;
   final PerfilFirmado? perfil;
-  bool get controlado=>PerfilFirmado.raiz.isNotEmpty;
-  String? get destino=>controlado?(perfil?.habilita(autor,institucion,territorio)==true?RutaAlerta.buscar(territorio!,nivel,perfil:perfil!.rutas)?.telefono:null):_destino;
-  Supervisor? get supervisor=>controlado?perfil?.supervisor(autor,institucion,territorio):Supervisor.para(institucion,territorio,autor);
-  bool escalar(DateTime ahora)=>activa&&revisar&&(supervisor==null||solicitud==null||revisionHasta==null||!ahora.isBefore(revisionHasta!));
-  String get encargado=>perfil?.institucion==institucion&&perfil?.vigente==true?perfil!.responsable:'Coordinación de brigada';
+  bool get controlado => PerfilFirmado.raiz.isNotEmpty;
+  String? get destino => controlado
+      ? (perfil?.habilita(autor, institucion, territorio) == true
+            ? RutaAlerta.buscar(
+                territorio!,
+                nivel,
+                perfil: perfil!.rutas,
+              )?.telefono
+            : null)
+      : _destino;
+  Supervisor? get supervisor => controlado
+      ? perfil?.supervisor(autor, institucion, territorio)
+      : Supervisor.para(institucion, territorio, autor);
+  bool escalar(DateTime ahora) =>
+      activa &&
+      revisar &&
+      (supervisor == null ||
+          solicitud == null ||
+          revisionHasta == null ||
+          !ahora.isBefore(revisionHasta!));
+  String get encargado =>
+      perfil?.institucion == institucion && perfil?.vigente == true
+      ? perfil!.responsable
+      : 'Coordinación de brigada';
 
   String get reto {
     final tipo = solicitud == 'Solicitar no aplica' ? 'EXCLUSION' : 'CIERRE';
@@ -72,7 +91,7 @@ class Gestion {
           territorio,
           solicitud,
           ultimoEvento,
-          if(controlado)perfil?.secuencia,
+          if (controlado) perfil?.secuencia,
           politica,
           fase,
           revision,
@@ -185,12 +204,16 @@ extension GestionLocal on Repositorio {
       );
       if (filas.isNotEmpty) return;
       final id = generarUuidLocal('gestion');
-      final firmado=await _perfil(tx);
-      final zona=(ninos.single['comunidad'] as String).trim();
+      final firmado = await _perfil(tx);
+      final zona = (ninos.single['comunidad'] as String).trim();
       final ruta = RutaAlerta.buscar(
         ninos.single['comunidad'] as String,
         nivel,
-        perfil: PerfilFirmado.raiz.isEmpty?perfil:firmado?.habilita(uid,firmado.institucion,zona)==true?firmado!.rutas:'',
+        perfil: PerfilFirmado.raiz.isEmpty
+            ? perfil
+            : firmado?.habilita(uid, firmado.institucion, zona) == true
+            ? firmado!.rutas
+            : '',
       );
       int? meta(int i) => ruta == null
           ? null
@@ -248,9 +271,9 @@ extension GestionLocal on Repositorio {
       [uid],
     );
     _exigir(uid);
-    final politica=await _perfil(await _base);
+    final politica = await _perfil(await _base);
     _exigir(uid);
-    return filas.map((r)=>Gestion(r,politica)).toList();
+    return filas.map((r) => Gestion(r, politica)).toList();
   }
 
   Future<List<Map<String, Object?>>> eventosGestion(Gestion g) async {
@@ -277,9 +300,13 @@ extension GestionLocal on Repositorio {
     }
     await (await _base).transaction((tx) async {
       _exigir(g.autor);
-      if(accion=='SMS preparado'&&g.controlado){
-        final perfil=await _perfil(tx);
-        if(perfil==null||perfil.secuencia!=g.perfil?.secuencia||g.sms==null)throw StateError('Actualiza la ruta');
+      if (accion == 'SMS preparado' && g.controlado) {
+        final perfil = await _perfil(tx);
+        if (perfil == null ||
+            perfil.secuencia != g.perfil?.secuencia ||
+            g.sms == null) {
+          throw StateError('Actualiza la ruta');
+        }
       }
       final solicitud = accion.startsWith('Solicitar ');
       final ahora = DateTime.now();
@@ -339,7 +366,7 @@ extension GestionLocal on Repositorio {
         'SELECT g.*,COALESCE(n.nombres,g.nombre_resguardo) AS nombres,(SELECT e.evento FROM eventos_gestion e WHERE e.gestion=g.id AND e.autor=g.autor ORDER BY e.id DESC LIMIT 1) AS ultimo_evento FROM gestiones g LEFT JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor WHERE g.id=? AND g.autor=? AND g.revision=?',
         [solicitada.id, solicitada.autor, solicitada.revision],
       )).single;
-      final g = Gestion(fila,await _perfil(tx));
+      final g = Gestion(fila, await _perfil(tx));
       final supervisor = g.supervisor;
       if (!g.activa ||
           !g.revisar ||

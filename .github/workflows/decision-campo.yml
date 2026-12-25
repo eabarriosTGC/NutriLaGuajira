@@ -41,6 +41,10 @@ jobs:
         run: |
           flutter test --no-pub -r expanded test/gestion_test.dart --plain-name 'Supervisor decide' --dart-define=ENSAYO_FIRMA=true --dart-define='SUPERVISION_JSON={"Ensayo":{"Prueba":{"uid":"luis","publica":"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg="}}}'
 
+      - name: Continuidad con raíz exclusiva de pruebas
+        if: always()
+        run: flutter test --no-pub -r expanded test/continuidad_test.dart --dart-define=ENSAYO_CONTINUIDAD=true --dart-define=NLG_RAIZ=A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=
+
   proteccion:
     if: github.ref_name == 'feat/proteccion-territorial' && !contains(github.event.head_commit.message, '[solo-dart]')
     runs-on: ubuntu-latest
@@ -71,4 +75,4 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          script: cd entrega_avance1_nutrilaguajira/nutrilaguajira && flutter test integration_test/cifrado_test.dart -d emulator-5554
+          script: cd entrega_avance1_nutrilaguajira/nutrilaguajira && flutter test integration_test/cifrado_test.dart -d emulator-5554 --dart-define=ENSAYO_CONTINUIDAD=true --dart-define=NLG_RAIZ=A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=
