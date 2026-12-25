@@ -60,7 +60,7 @@ void main() {
     await db.cerrar();
     expect(await repo.gestiones('ana'), isEmpty);
     expect((await repo.ninoPorId(id))?.nombres, 'Ejemplo');
-    expect(await (await db.bd).getVersion(), 18);
+    expect(await (await db.bd).getVersion(), 19);
   });
 
   testWidgets('del formulario sin guardar a la cola tras reabrir SQLite', (

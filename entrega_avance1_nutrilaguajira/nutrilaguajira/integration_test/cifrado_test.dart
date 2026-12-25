@@ -117,7 +117,7 @@ void main() {
     await db.cerrar();
     db.configurarParaPruebas(ruta: ruta, cifrarEnsayo: true);
     final migrada = await db.bd;
-    expect(await migrada.getVersion(), 18);
+    expect(await migrada.getVersion(), 19);
     expect(await migrada.rawQuery('PRAGMA foreign_key_check'), isEmpty);
     final g = (await repo.gestiones('ana')).single;
     expect(g.evaluacion, isNull);

@@ -20,7 +20,7 @@ const accionesGestion = [
 ];
 
 class Gestion {
-  Gestion(Map<String, Object?> r)
+  Gestion(Map<String, Object?> r,[this.perfil])
     : ultimoEvento = r['ultimo_evento'] as String?,
       solicitud = r['solicitud'] as String?,
       politica = r['politica'] as String?,
@@ -32,7 +32,7 @@ class Gestion {
       nivel = r['nivel'] as String? ?? 'sin nivel',
       institucion = r['institucion'] as String?,
       territorio = r['territorio'] as String?,
-      destino = r['destino'] as String?,
+      _destino = r['destino'] as String?,
       revisar = r['revision_pendiente'] == 1,
       fueraTabla = r['fuera_tabla'] == 1,
       plazos = [
@@ -54,7 +54,13 @@ class Gestion {
   final String? politica, solicitud, ultimoEvento;
   final DateTime? revisionHasta;
   final int? revisionMinutos;
-  Supervisor? get supervisor => Supervisor.para(institucion, territorio, autor);
+  final PerfilFirmado? perfil;
+  bool get controlado=>PerfilFirmado.raiz.isNotEmpty;
+  String? get destino=>controlado?(perfil?.habilita(autor,institucion,territorio)==true?RutaAlerta.buscar(territorio!,nivel,perfil:perfil!.rutas)?.telefono:null):_destino;
+  Supervisor? get supervisor=>controlado?perfil?.supervisor(autor,institucion,territorio):Supervisor.para(institucion,territorio,autor);
+  bool escalar(DateTime ahora)=>activa&&revisar&&(supervisor==null||solicitud==null||revisionHasta==null||!ahora.isBefore(revisionHasta!));
+  String get encargado=>perfil?.institucion==institucion&&perfil?.vigente==true?perfil!.responsable:'Coordinación de brigada';
+
   String get reto {
     final tipo = solicitud == 'Solicitar no aplica' ? 'EXCLUSION' : 'CIERRE';
     final huella = sha256.convert(
@@ -66,6 +72,7 @@ class Gestion {
           territorio,
           solicitud,
           ultimoEvento,
+          if(controlado)perfil?.secuencia,
           politica,
           fase,
           revision,
@@ -78,7 +85,7 @@ class Gestion {
   }
 
   final String regla, nivel;
-  final String? institucion, territorio, destino;
+  final String? institucion, territorio, _destino;
   final List<int?> plazos;
   final bool revisar, fueraTabla;
   String get codigo => 'NLG-${id.substring(id.length - 12).toUpperCase()}';
@@ -178,10 +185,12 @@ extension GestionLocal on Repositorio {
       );
       if (filas.isNotEmpty) return;
       final id = generarUuidLocal('gestion');
+      final firmado=await _perfil(tx);
+      final zona=(ninos.single['comunidad'] as String).trim();
       final ruta = RutaAlerta.buscar(
         ninos.single['comunidad'] as String,
         nivel,
-        perfil: perfil,
+        perfil: PerfilFirmado.raiz.isEmpty?perfil:firmado?.habilita(uid,firmado.institucion,zona)==true?firmado!.rutas:'',
       );
       int? meta(int i) => ruta == null
           ? null
@@ -199,7 +208,7 @@ extension GestionLocal on Repositorio {
         'institucion': ruta?.institucion,
         'politica': ruta?.politica,
         'revision_minutos': ruta?.revision,
-        'territorio': ninos.single['comunidad'],
+        'territorio': zona,
         'destino': ruta?.telefono,
         'notificar': meta(0),
         'remitir': meta(1),
@@ -233,13 +242,15 @@ extension GestionLocal on Repositorio {
     _exigir(uid);
     final filas = await (await _base).rawQuery(
       """
-      SELECT g.*,n.nombres,(SELECT e.evento FROM eventos_gestion e WHERE e.gestion=g.id AND e.autor=g.autor ORDER BY e.id DESC LIMIT 1) AS ultimo_evento FROM gestiones g JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor
-      WHERE g.autor=? ORDER BY g.limite IS NULL, g.limite, g.inicio
+      SELECT g.*,COALESCE(n.nombres,g.nombre_resguardo) AS nombres,(SELECT e.evento FROM eventos_gestion e WHERE e.gestion=g.id AND e.autor=g.autor ORDER BY e.id DESC LIMIT 1) AS ultimo_evento FROM gestiones g LEFT JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor
+      WHERE (n.id IS NOT NULL OR g.nino IS NULL) AND g.autor=? ORDER BY g.limite IS NULL, g.limite, g.inicio
     """,
       [uid],
     );
     _exigir(uid);
-    return filas.map(Gestion.new).toList();
+    final politica=await _perfil(await _base);
+    _exigir(uid);
+    return filas.map((r)=>Gestion(r,politica)).toList();
   }
 
   Future<List<Map<String, Object?>>> eventosGestion(Gestion g) async {
@@ -266,6 +277,10 @@ extension GestionLocal on Repositorio {
     }
     await (await _base).transaction((tx) async {
       _exigir(g.autor);
+      if(accion=='SMS preparado'&&g.controlado){
+        final perfil=await _perfil(tx);
+        if(perfil==null||perfil.secuencia!=g.perfil?.secuencia||g.sms==null)throw StateError('Actualiza la ruta');
+      }
       final solicitud = accion.startsWith('Solicitar ');
       final ahora = DateTime.now();
       final cambio = fasesGestion.contains(accion) && !solicitud;
@@ -321,10 +336,10 @@ extension GestionLocal on Repositorio {
     _exigir(solicitada.autor);
     await (await _base).transaction((tx) async {
       final fila = (await tx.rawQuery(
-        'SELECT g.*,n.nombres,(SELECT e.evento FROM eventos_gestion e WHERE e.gestion=g.id AND e.autor=g.autor ORDER BY e.id DESC LIMIT 1) AS ultimo_evento FROM gestiones g JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor WHERE g.id=? AND g.autor=? AND g.revision=?',
+        'SELECT g.*,COALESCE(n.nombres,g.nombre_resguardo) AS nombres,(SELECT e.evento FROM eventos_gestion e WHERE e.gestion=g.id AND e.autor=g.autor ORDER BY e.id DESC LIMIT 1) AS ultimo_evento FROM gestiones g LEFT JOIN ninos n ON n.id=g.nino AND n.autor_uid=g.autor WHERE g.id=? AND g.autor=? AND g.revision=?',
         [solicitada.id, solicitada.autor, solicitada.revision],
       )).single;
-      final g = Gestion(fila);
+      final g = Gestion(fila,await _perfil(tx));
       final supervisor = g.supervisor;
       if (!g.activa ||
           !g.revisar ||

@@ -683,7 +683,7 @@ void main() {
       final base = await DbNutriLaGuajira.instance.bd;
 
       expect(await base.getVersion(), DbNutriLaGuajira.versionEsquema);
-      expect(DbNutriLaGuajira.versionEsquema, 18);
+      expect(DbNutriLaGuajira.versionEsquema, 19);
       final columnas = (await base.rawQuery('PRAGMA table_info(remisiones)'))
           .map((fila) => fila['name'] as String)
           .toSet();
